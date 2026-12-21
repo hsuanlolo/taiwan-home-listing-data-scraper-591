@@ -45,6 +45,9 @@ select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:8
 .subtbl{max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:10px}
 .subtbl table th{top:0}
 .subtbl td.l{max-width:150px;overflow:hidden;text-overflow:ellipsis}
+.tbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}
+.tbar select{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.tbar select:disabled{color:#9aa3af;background:#f3f4f6}
 .hint{color:var(--muted);font-size:13px;padding:8px 2px}
 .weekbar input{position:absolute;inset:0;width:100%;margin:0;background:transparent;-webkit-appearance:none;appearance:none;outline:none}
 .weekbar input::-webkit-slider-runnable-track{height:30px;background:transparent}
@@ -144,6 +147,12 @@ td.key{font-weight:600}
       <b id="ttitle"></b>
       <span class="sub">點欄位標題可排序；滑鼠移到列上會在地圖標出該區</span>
     </div>
+    <div class="tbar">
+      <div class="seg" id="views2" aria-label="資料類型"></div>
+      <label class="sel">縣市 <select id="csel"></select></label>
+      <label class="sel">行政區 <select id="dsel"></select></label>
+      <span class="sub" id="tcount"></span>
+    </div>
     <div class="tablewrap" style="margin-top:10px"><table id="tbl"></table></div>
     <ul class="foot">
       <li>地圖顏色與排序一律用「每坪單價」中位數，避免小坪數區（總價低但單價不低）被誤判成便宜。中古屋為萬元/坪，租屋為每坪每月租金（元），新建案為開價區間中點（萬元/坪）。總價與月租放在資訊框和表格當參考。</li>
@@ -184,7 +193,7 @@ const VIEWS = {
   newdev:{ds:'newdev',label:'新建案',unit:'萬元/坪',med:'med',mean:'mean',minN:3,dec:1}
 };
 const NODATA='#c3c9d1', OTHER='#eceff3';
-const state = {view:'resale', sel:null, rentType:'全部', week:null, city:'全部', sort:null};
+const state = {view:'resale', sel:null, rentType:'全部', week:null, city:'全部', dist:'', sort:null};
 
 const feats = topojson.feature(TOPO, TOPO.objects.towns).features.filter(f=>!OFF.has(f.properties.COUNTYNAME));
 const keyOf = f => f.properties.COUNTYNAME+'|'+f.properties.TOWNNAME;
@@ -276,7 +285,7 @@ function render(){
   $('wk').innerHTML=`${DATA.year} 第 ${w} 週 <span class="badge ${mode}">${mode==='full'?'完整資料':'舊樣本週'}</span>`;
   $('wkdates').textContent=`${md(w0.start)} – ${md(w0.end)} · 資料日期 ${md(date)}`;
   $('slider').value=w;
-  $('ttitle').textContent=`第 ${w} 週明細 · ${v.label}${v.ds==='rent'&&state.rentType!=='全部'?'（'+state.rentType+'）':''}${state.city!=='全部'?' · '+state.city:''}`;
+  $('ttitle').textContent=`第 ${w} 週明細 · ${v.label}${v.ds==='rent'&&state.rentType!=='全部'?'（'+state.rentType+'）':''}${state.city!=='全部'?' · '+state.city:''}${state.dist?' '+state.dist:''}`;
 }
 function renderLegend(){
   const v=V(),[lo,hi]=domain(),c=colorFn();
@@ -317,7 +326,7 @@ function renderTable(cur){
   const v=V(), prev=prevMap(state.week), C=cols();
   let rows=[];
   cur.forEach((o,k)=>{
-    const [city,dist]=k.split('|'); if(state.city!=='全部'&&city!==state.city)return;
+    const [city,dist]=k.split('|'); if(state.city!=='全部'&&city!==state.city)return; if(state.dist&&dist!==state.dist)return;
     const p=prev&&prev.get(k); const chg=(p&&p[v.med]&&o[v.med]!=null&&p.n>=v.minN&&o.n>=v.minN)?o[v.med]/p[v.med]-1:null;
     rows.push({...o,city,dist,chg,key:k});
   });
@@ -328,7 +337,7 @@ function renderTable(cur){
     if(x==null&&y==null)return 0; if(x==null)return 1; if(y==null)return -1;
     return (col.str?String(x).localeCompare(String(y),'zh-TW'):x-y)*sk.dir;
   });
-  rowsCache=rows;
+  rowsCache=rows; $('tcount').textContent=`共 ${rows.length} 個行政區`;
   let groups=[],last=null;
   C.forEach(c=>{if(c.g!==undefined){last={t:c.g,n:0};groups.push(last)}last.n++});
   let h='<thead><tr class="g">'+groups.map(g=>`<th colspan="${g.n}">${g.t}</th>`).join('')+'</tr><tr class="h">'+
@@ -461,26 +470,47 @@ $('tbl').addEventListener('click',e=>{
 
 /* ---------- controls ---------- */
 function buildViews(){
-  $('views').innerHTML=Object.entries(VIEWS).map(([k,v])=>`<button data-v="${k}" class="${k===state.view?'on':''}">${v.label}</button>`).join('');
-  $('views').onclick=e=>{
+  const html=Object.entries(VIEWS).map(([k,v])=>`<button data-v="${k}">${v.label}</button>`).join('');
+  const onView=e=>{
     const b=e.target.closest('button');if(!b)return;
     state.view=b.dataset.v;state.sort=null;
-    document.querySelectorAll('#views button').forEach(x=>x.classList.toggle('on',x===b));
+    document.querySelectorAll('#views button,#views2 button').forEach(x=>x.classList.toggle('on',x.dataset.v===state.view));
     $('renttype').hidden=V().ds!=='rent';
     buildWeekbar();snapWeek(state.week,0);render();
   };
+  for(const id of ['views','views2']){
+    $(id).innerHTML=html;$(id).onclick=onView;
+    $(id).querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.v===state.view));
+  }
   $('rentsel').innerHTML=DATA.rentTypes.map(t=>`<option>${t}</option>`).join('');
   $('rentsel').onchange=e=>{state.rentType=e.target.value;snapWeek(state.week,0);render()};
 }
+const DISTS={};
+feats.forEach(f=>{const c=f.properties.COUNTYNAME;if(SIXSET.has(c))(DISTS[c]=DISTS[c]||[]).push(f.properties.TOWNNAME)});
+Object.values(DISTS).forEach(a=>a.sort((x,y)=>x.localeCompare(y,'zh-TW')));
+function syncCityUI(){
+  document.querySelectorAll('#cities button').forEach(x=>x.classList.toggle('on',x.dataset.c===state.city));
+  $('csel').value=state.city;
+  const ds=DISTS[state.city]||[];
+  $('dsel').disabled=!ds.length;
+  $('dsel').innerHTML='<option value="">全部行政區</option>'+ds.map(d=>`<option>${d}</option>`).join('');
+  $('dsel').value=state.dist||'';
+}
+function setCity(c){
+  state.city=c;state.dist='';state.sel=null;
+  syncCityUI();focusCity();render();
+}
+function setDist(d){
+  state.dist=d;state.sel=d?state.city+'|'+d:null;
+  syncCityUI();render();
+}
 function buildCities(){
-  $('cities').innerHTML=['全部',...SIX].map(c=>`<button data-c="${c}" class="${c===state.city?'on':''}">${c==='全部'?'全部六都':c}</button>`).join('');
-  $('cities').onclick=e=>{
-    const b=e.target.closest('button');if(!b)return;
-    state.city=b.dataset.c;
-    document.querySelectorAll('#cities button').forEach(x=>x.classList.toggle('on',x===b));
-    focusCity();renderTable(weekMap(V().ds,state.week)||new Map());
-    $('ttitle').textContent=$('ttitle').textContent.replace(/ · (台北市|新北市|桃園市|台中市|台南市|高雄市)$/,'')+(state.city!=='全部'?' · '+state.city:'');
-  };
+  $('cities').innerHTML=['全部',...SIX].map(c=>`<button data-c="${c}">${c==='全部'?'全部六都':c}</button>`).join('');
+  $('cities').onclick=e=>{const b=e.target.closest('button');if(b)setCity(b.dataset.c)};
+  $('csel').innerHTML=['全部',...SIX].map(c=>`<option value="${c}">${c==='全部'?'全部縣市':c}</option>`).join('');
+  $('csel').onchange=e=>setCity(e.target.value);
+  $('dsel').onchange=e=>setDist(e.target.value);
+  syncCityUI();
 }
 function snapWeek(target,dir){
   const a=availWeeks();if(!a.length)return;
