@@ -18,7 +18,7 @@ rental:
   origin: "https://rent.591.com.tw"
   token_url: "https://rent.591.com.tw/"
   items_per_page: 30
-  max_pages: 60
+  max_pages: 4000
 
 # Sale API: bff-house.591.com.tw/v1/web/sale/list
 sale:
@@ -28,7 +28,7 @@ sale:
   origin: "https://sale.591.com.tw"
   token_url: "https://sale.591.com.tw/"
   items_per_page: 30
-  max_pages: 60
+  max_pages: 4000
 
 # Newhouse API: api.591.com.tw/home/housing/list-search
 newhouse:
@@ -37,7 +37,7 @@ newhouse:
   referer: "https://newhouse.591.com.tw/"
   origin: "https://newhouse.591.com.tw"
   items_per_page: 20
-  max_pages: 80
+  max_pages: 600
 
 # Target cities: regionid -> name
 target_cities:

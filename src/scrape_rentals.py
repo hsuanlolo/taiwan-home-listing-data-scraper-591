@@ -10,6 +10,7 @@ Outputs:
     data/output/591_rentals.csv     – deduplicated final
 """
 
+import json
 import os
 import sys
 from datetime import datetime
@@ -24,6 +25,9 @@ from utils import (
     load_config,
     normalize_area,
     normalize_price,
+    paginate_city,
+    clear_checkpoints,
+    parse_scraper_args,
     parse_floor,
     parse_posttime,
     parse_room_str,
@@ -35,69 +39,18 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def scrape_city(client, cfg, region_id, city_name, logger):
-    """Scrape all rental listings for one city."""
-    api_base = cfg["rental"]["api_base"]
-    api_path = cfg["rental"]["api_path"]
-    referer = cfg["rental"]["referer"]
-    origin = cfg["rental"]["origin"]
-    per_page = cfg["rental"]["items_per_page"]
-    max_pages = cfg["rental"]["max_pages"]
-
-    all_items = []
-    seen_ids = set()
-    total_rows = 0
-
-    for page in range(max_pages):
-        first_row = page * per_page
-        params = {
-            "regionid": region_id,
-            "firstRow": first_row,
-            "totalRows": total_rows,
-            "order": "posttime",
-            "orderType": "desc",
-        }
-        try:
-            data = client.get_json(
-                api_base, api_path, params=params, referer=referer, origin=origin
-            )
-        except Exception as exc:
-            logger.error("API error for %s page %d: %s", city_name, page, exc)
-            break
-
-        if data.get("status") != 1:
-            logger.warning("Non-success status for %s page %d: %s",
-                           city_name, page, data.get("status"))
-            break
-
-        inner = data.get("data", {})
-        if page == 0 and inner.get("total"):
-            total_rows = inner["total"]
-            logger.info("%s: %s total listings", city_name, total_rows)
-
-        items = inner.get("items", [])
-        if not items:
-            logger.info("%s: no more items at page %d", city_name, page)
-            break
-
-        new_count = 0
-        for item in items:
-            lid = item.get("id")
-            if lid and lid not in seen_ids:
-                seen_ids.add(lid)
-                item["_city_name"] = city_name
-                item["_region_id"] = region_id
-                all_items.append(item)
-                new_count += 1
-
-        logger.info(
-            "%s page %d: %d items, %d new (total %d)",
-            city_name, page, len(items), new_count, len(all_items),
-        )
-
-        if len(items) < per_page:
-            break
-
-    return all_items
+    """Scrape all rental listings for one city (every page, resumable)."""
+    r = cfg["rental"]
+    return paginate_city(
+        client, logger, tag="rentals", city_name=city_name, region_id=region_id, api=r,
+        make_params=lambda i, total: {
+            "regionid": region_id, "firstRow": i * r["items_per_page"],
+            "totalRows": total, "order": "posttime", "orderType": "desc",
+        },
+        items_of=lambda inner: inner.get("items", []),
+        id_of=lambda it: it.get("id"),
+        page_size=r["items_per_page"], max_pages=r["max_pages"],
+    )
 
 
 def _extract_district(address: str) -> str:
@@ -171,21 +124,22 @@ def main():
     logger = setup_logging("scrape_rentals", config["paths"]["log_dir"])
     client = Http591Client(config, logger)
 
-    active_cities = config.get("active_cities", [1])
+    active_cities, raw_dir, out_dir, suffix = parse_scraper_args(config)
     city_map = config["target_cities"]
 
-    all_rows = []
+    all_rows, problems, coverage = [], [], {}
     for region_id in active_cities:
         city_name = city_map.get(region_id, city_map.get(str(region_id), f"city_{region_id}"))
         logger.info("=== Scraping rentals for %s (region=%s) ===", city_name, region_id)
-        items = scrape_city(client, config, region_id, city_name, logger)
+        items, stats = scrape_city(client, config, region_id, city_name, logger)
+        coverage[city_name] = {"got": stats["got"], "total": stats["total"]}
+        if stats["aborted"] or (stats["total"] and stats["got"] / stats["total"] < 0.98):
+            problems.append(f"{city_name}: {stats['got']}/{stats['total']}")
         for item in items:
             try:
-                row = normalize_rental(item)
-                all_rows.append(row)
+                all_rows.append(normalize_rental(item))
             except Exception as exc:
-                logger.warning("Normalize error for listing %s: %s",
-                               item.get("id"), exc)
+                logger.warning("Normalize error for listing %s: %s", item.get("id"), exc)
 
     df = pd.DataFrame(all_rows)
     if df.empty:
@@ -196,18 +150,21 @@ def main():
     logger.info("Total unique rental listings: %d", len(df))
 
     date = today_str()
-    raw_path = Path(config["paths"]["raw_dir"]) / f"rentals_{date}.csv"
+    raw_path = raw_dir / f"rentals_{date}{suffix}.csv"
     df.to_csv(raw_path, index=False, encoding="utf-8-sig")
     logger.info("Raw data saved to %s", raw_path)
 
-    output_path = Path(config["paths"]["output_dir"]) / "591_rentals.csv"
+    output_path = out_dir / "591_rentals.csv"
     df.to_csv(output_path, index=False, encoding="utf-8-sig")
     logger.info("Output saved to %s", output_path)
 
-    logger.info(
-        "Rental scrape complete: %d listings across %d cities",
-        len(df), len(active_cities),
-    )
+    cov_path = raw_dir / f"coverage_rentals_{date}{suffix or '_all'}.json"
+    cov_path.write_text(json.dumps(coverage, ensure_ascii=False), encoding="utf-8")
+    clear_checkpoints("rentals")
+    if problems:
+        logger.warning("INCOMPLETE cities: %s", "; ".join(problems))
+    logger.info("Rental scrape complete: %d listings across %d cities",
+                len(df), len(active_cities))
 
 
 if __name__ == "__main__":

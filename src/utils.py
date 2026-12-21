@@ -5,6 +5,7 @@ Provides HTTP client with polite delays/retries, response caching,
 NUXT SSR data parser, and data normalization helpers.
 """
 
+import argparse
 import hashlib
 import json
 import logging
@@ -453,10 +454,156 @@ def parse_posttime(raw) -> str | None:
 
 
 def today_str() -> str:
-    return datetime.now().strftime("%Y-%m-%d")
+    return os.environ.get("SCRAPE_DATE") or datetime.now().strftime("%Y-%m-%d")
 
 
 def ensure_dirs(config: dict):
     """Create all data directories from config."""
     for key in ("raw_dir", "processed_dir", "output_dir", "charts_dir", "log_dir"):
         Path(config["paths"][key]).mkdir(parents=True, exist_ok=True)
+
+
+# ---------------------------------------------------------------------------
+# Full pagination (no page cap, resumable, tolerant of single-page failures)
+# ---------------------------------------------------------------------------
+
+def parse_scraper_args(config: dict):
+    """Return (region_ids, raw_dir, output_dir, file_suffix).
+
+    --out-dir keeps test/CI runs away from the real outputs.
+    --shard K/N makes this run fetch only pages with index % N == K, so one big
+    city can be split across parallel jobs.
+    """
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--cities", help="comma-separated region ids (default: active_cities)")
+    ap.add_argument("--out-dir", help="write raw and output CSVs here instead of data/raw + data/output")
+    ap.add_argument("--shard", default="0/1", help="K/N: fetch only pages with index %% N == K")
+    args = ap.parse_args()
+    k, n = (int(x) for x in args.shard.split("/"))
+    os.environ["SCRAPE_SHARD"] = f"{k}/{n}"
+    cities = ([int(x) for x in args.cities.split(",")] if args.cities
+              else config.get("active_cities", [1]))
+    suffix = ""
+    if args.cities or n > 1:
+        suffix = "_" + "-".join(map(str, cities)) + (f"_s{k}of{n}" if n > 1 else "")
+    if args.out_dir:
+        raw_dir = out_dir = Path(args.out_dir)
+        raw_dir.mkdir(parents=True, exist_ok=True)
+    else:
+        raw_dir = Path(config["paths"]["raw_dir"])
+        out_dir = Path(config["paths"]["output_dir"])
+    return cities, raw_dir, out_dir, suffix
+
+
+def clear_checkpoints(tag: str, cache_dir: str = "data/cache"):
+    for f in Path(cache_dir).glob(f"ckpt_{tag}_*{today_str()}.jsonl"):
+        f.unlink()
+
+
+def paginate_city(client, logger, *, tag, city_name, region_id, api, make_params,
+                  items_of, id_of, page_size, max_pages, keep=None,
+                  consecutive_fail_limit=8, cache_dir="data/cache"):
+    """Walk every page of one city's listing API.
+
+    Stops when the offset passes the reported total (not on a short page).
+    A failed page is retried at the end instead of aborting the whole city.
+    Each page is appended to a checkpoint file so an interrupted run resumes.
+    Returns (items, stats) where stats has total/got/missed/aborted.
+    """
+    shard_k, shard_n = (int(x) for x in os.environ.get("SCRAPE_SHARD", "0/1").split("/"))
+    shard_tag = f"_s{shard_k}of{shard_n}" if shard_n > 1 else ""
+    ck = Path(cache_dir) / f"ckpt_{tag}_{region_id}{shard_tag}_{today_str()}.jsonl"
+    ck.parent.mkdir(parents=True, exist_ok=True)
+    items, seen, done_pages, total, finished = [], set(), set(), 0, False
+    if ck.exists():
+        for line in ck.read_text(encoding="utf-8").splitlines():
+            rec = json.loads(line)
+            if rec.get("done"):
+                finished = True
+                continue
+            done_pages.add(rec["i"])
+            total = max(total, rec.get("total", 0))
+            for it in rec["items"]:
+                if id_of(it) not in seen:
+                    seen.add(id_of(it))
+                    items.append(it)
+        if done_pages:
+            logger.info("%s: resuming from checkpoint (%d pages, %d items)",
+                        city_name, len(done_pages), len(items))
+    if finished:
+        return items, {"total": total, "got": len(items), "missed": [], "aborted": False}
+
+    def fetch(i):
+        data = client.get_json(api["api_base"], api["api_path"], params=make_params(i, total),
+                               referer=api["referer"], origin=api["origin"])
+        if data.get("status") != 1:
+            raise RuntimeError(f"status={data.get('status')}")
+        inner = data.get("data", {}) or {}
+        got = items_of(inner)
+        if not got and (not total or i * page_size < total - 3 * page_size):
+            raise RuntimeError("empty page before reported end")
+        return inner, got
+
+    def take(i, inner, got, fh):
+        nonlocal total
+        total = max(total, int(inner.get("total") or 0))
+        new = []
+        for it in got:
+            if keep and not keep(it):
+                continue
+            iid = id_of(it)
+            if iid and iid not in seen:
+                seen.add(iid)
+                it["_city_name"] = city_name
+                it["_region_id"] = region_id
+                items.append(it)
+                new.append(it)
+        fh.write(json.dumps({"i": i, "total": total, "items": new}, ensure_ascii=False) + "\n")
+        fh.flush()
+        return len(new)
+
+    missed, fails, aborted, i = [], 0, False, 0
+    with ck.open("a", encoding="utf-8") as fh:
+        while i < max_pages:
+            if total and i * page_size >= total + page_size:
+                break
+            if i in done_pages or i % shard_n != shard_k:
+                i += 1
+                continue
+            try:
+                inner, got = fetch(i)
+            except Exception as exc:
+                fails += 1
+                missed.append(i)
+                logger.warning("%s page %d failed (%s) [%d in a row]", city_name, i, str(exc)[:80], fails)
+                if fails >= consecutive_fail_limit:
+                    logger.error("%s: too many consecutive failures, stopping", city_name)
+                    aborted = True
+                    break
+                i += 1
+                continue
+            fails = 0
+            if not got:
+                break
+            n = take(i, inner, got, fh)
+            if i % 20 == 0:
+                logger.info("%s page %d: %d new (collected %d / total %d)", city_name, i, n, len(items), total)
+            i += 1
+
+        still = []
+        if not aborted:
+            for j in missed:
+                try:
+                    inner, got = fetch(j)
+                    take(j, inner, got, fh)
+                except Exception as exc:
+                    still.append(j)
+                    logger.warning("%s page %d still failing: %s", city_name, j, str(exc)[:80])
+        else:
+            still = missed
+        if not aborted and not still:
+            fh.write(json.dumps({"done": True}) + "\n")
+    cov = len(items) / total * 100 if total else 0
+    logger.info("%s: collected %d of %d reported (%.1f%%), %d pages unrecoverable%s",
+                city_name, len(items), total, cov, len(still), " [ABORTED]" if aborted else "")
+    return items, {"total": total, "got": len(items), "missed": still, "aborted": aborted}

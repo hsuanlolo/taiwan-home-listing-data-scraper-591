@@ -1,8 +1,13 @@
 data/cache/
 data/processed/
 data/charts/
+data/raw/
+data/output/591_rentals.csv
+data/output/591_resales.csv
+data/output/591_new_developments.csv
 logs/
 __pycache__/
 *.pyc
 *.pyo
 .DS_Store
+.venv/

@@ -28,6 +28,9 @@ from utils import (
     load_config,
     normalize_area,
     normalize_price,
+    paginate_city,
+    clear_checkpoints,
+    parse_scraper_args,
     setup_logging,
     today_str,
 )
@@ -68,58 +71,15 @@ def parse_price_range(raw: str) -> tuple[float | None, float | None, str]:
 
 
 def scrape_city(client, cfg, region_id, city_name, logger):
-    """Scrape all new development listings for one city."""
-    api_base = cfg["newhouse"]["api_base"]
-    api_path = cfg["newhouse"]["api_path"]
-    referer = cfg["newhouse"]["referer"]
-    origin = cfg["newhouse"]["origin"]
-    max_pages = cfg["newhouse"]["max_pages"]
-
-    all_items = []
-    seen_ids = set()
-
-    for page in range(1, max_pages + 1):
-        params = {"regionid": region_id, "page": page}
-        try:
-            data = client.get_json(
-                api_base, api_path, params=params, referer=referer, origin=origin
-            )
-        except Exception as exc:
-            logger.error("API error for %s page %d: %s", city_name, page, exc)
-            break
-
-        if data.get("status") != 1:
-            logger.warning("Non-success status for %s page %d: %s",
-                           city_name, page, data.get("status"))
-            break
-
-        inner = data.get("data", {})
-        if page == 1:
-            total = inner.get("total", 0)
-            total_pages = inner.get("total_page", 0)
-            logger.info("%s: %d projects, %d pages", city_name, total, total_pages)
-
-        items = inner.get("items", [])
-        if not items:
-            logger.info("%s: no more items at page %d", city_name, page)
-            break
-
-        new_count = 0
-        for item in items:
-            hid = item.get("hid")
-            if hid and hid not in seen_ids:
-                seen_ids.add(hid)
-                item["_city_name"] = city_name
-                item["_region_id"] = region_id
-                all_items.append(item)
-                new_count += 1
-
-        logger.info(
-            "%s page %d: %d items, %d new (total %d)",
-            city_name, page, len(items), new_count, len(all_items),
-        )
-
-    return all_items
+    """Scrape all new development listings for one city (every page, resumable)."""
+    n = cfg["newhouse"]
+    return paginate_city(
+        client, logger, tag="newdev", city_name=city_name, region_id=region_id, api=n,
+        make_params=lambda i, total: {"regionid": region_id, "page": i + 1},
+        items_of=lambda inner: inner.get("items", []),
+        id_of=lambda it: it.get("hid"),
+        page_size=n["items_per_page"], max_pages=n["max_pages"],
+    )
 
 
 def normalize_newhouse(item: dict) -> dict:
@@ -230,21 +190,22 @@ def main():
     logger = setup_logging("scrape_new_developments", config["paths"]["log_dir"])
     client = Http591Client(config, logger)
 
-    active_cities = config.get("active_cities", [1])
+    active_cities, raw_dir, out_dir, suffix = parse_scraper_args(config)
     city_map = config["target_cities"]
 
-    all_rows = []
+    all_rows, problems, coverage = [], [], {}
     for region_id in active_cities:
         city_name = city_map.get(region_id, city_map.get(str(region_id), f"city_{region_id}"))
         logger.info("=== Scraping new developments for %s (region=%s) ===", city_name, region_id)
-        items = scrape_city(client, config, region_id, city_name, logger)
+        items, stats = scrape_city(client, config, region_id, city_name, logger)
+        coverage[city_name] = {"got": stats["got"], "total": stats["total"]}
+        if stats["aborted"] or (stats["total"] and stats["got"] / stats["total"] < 0.98):
+            problems.append(f"{city_name}: {stats['got']}/{stats['total']}")
         for item in items:
             try:
-                row = normalize_newhouse(item)
-                all_rows.append(row)
+                all_rows.append(normalize_newhouse(item))
             except Exception as exc:
-                logger.warning("Normalize error for project %s: %s",
-                               item.get("hid"), exc)
+                logger.warning("Normalize error for project %s: %s", item.get("hid"), exc)
 
     df = pd.DataFrame(all_rows)
     if df.empty:
@@ -255,18 +216,21 @@ def main():
     logger.info("Total unique new development listings: %d", len(df))
 
     date = today_str()
-    raw_path = Path(config["paths"]["raw_dir"]) / f"new_developments_{date}.csv"
+    raw_path = raw_dir / f"new_developments_{date}{suffix}.csv"
     df.to_csv(raw_path, index=False, encoding="utf-8-sig")
     logger.info("Raw data saved to %s", raw_path)
 
-    output_path = Path(config["paths"]["output_dir"]) / "591_new_developments.csv"
+    output_path = out_dir / "591_new_developments.csv"
     df.to_csv(output_path, index=False, encoding="utf-8-sig")
     logger.info("Output saved to %s", output_path)
 
-    logger.info(
-        "New development scrape complete: %d projects across %d cities",
-        len(df), len(active_cities),
-    )
+    cov_path = raw_dir / f"coverage_newdev_{date}{suffix or '_all'}.json"
+    cov_path.write_text(json.dumps(coverage, ensure_ascii=False), encoding="utf-8")
+    clear_checkpoints("newdev")
+    if problems:
+        logger.warning("INCOMPLETE cities: %s", "; ".join(problems))
+    logger.info("New development scrape complete: %d projects across %d cities",
+                len(df), len(active_cities))
 
 
 if __name__ == "__main__":
