@@ -238,14 +238,15 @@ const isRange=()=>rangeWeeks().length>1;
 const curMode=()=>{const ws=rangeWeeks();return DS[V().ds].modes[ws[ws.length-1]]};
 // Combine several weekly stat records. Counts become the weekly average; medians and means are
 // n-weighted averages of the weekly values (exact for means, an approximation for medians).
+const r2=x=>Math.round(x*100)/100;
 function combine(list,fields){
   if(list.length===1)return list[0];
   const o={};
   for(const f of fields){
-    if(COUNT_F.has(f)){o[f]=list.reduce((a,r)=>a+(r[f]||0),0)/list.length;continue}
+    if(COUNT_F.has(f)){o[f]=r2(list.reduce((a,r)=>a+(r[f]||0),0)/list.length);continue}
     let sw=0,sv=0;
     for(const r of list)if(r[f]!=null&&r.n>0){sw+=r.n;sv+=r[f]*r.n}
-    o[f]=sw?sv/sw:null;
+    o[f]=sw?r2(sv/sw):null;
   }
   return o;
 }
@@ -288,7 +289,7 @@ function colorFn(){
 }
 
 /* ---------- formatting ---------- */
-const nf=(v,d=0)=>v==null?'–':v.toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d});
+const nf=(v,d=0)=>{if(v==null)return '–';if(isRange())d=2;return v.toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d})};
 const md=s=>{const d=new Date(s+'T00:00:00');return (d.getMonth()+1)+'/'+String(d.getDate()).padStart(2,'0')};
 const pct=v=>v==null?'–':(v>0?'+':'')+(v*100).toFixed(1)+'%';
 const pctCls=v=>v==null||Math.abs(v)<0.0005?'':(v>0?'up':'down');
@@ -440,19 +441,19 @@ function tipHtml(f){
   const kv=(a)=>'<div class="kv">'+a.map(([x,y])=>`<div>${x}</div><div>${y}</div>`).join('')+'</div>';
   let body='';
   if(v.ds==='resale'){
-    body=`<div class="big">${nf(o[v.med],v.dec)} <small>${v.unit} 中位數</small></div>
+    body=`<div class="big">${nf(o[v.med],v.dec)} <small>${v.unit} 中位數${isRange()?'（各週中位數加權平均）':''}</small></div>
     <div>平均 ${nf(o[v.mean],v.dec)} · ${nf(o.n)} 戶 · <span class="${pctCls(chg)}">較前期 ${pct(chg)}</span></div>`+
     kv([['總價（萬）',`中位 ${nf(o.medTotal)} / 平均 ${nf(o.meanTotal)}`],
         ['房型（戶）',`1房1廳 ${o.r11} · 1房 ${o.r1} · 2房 ${o.r2} · 3房 ${o.r3} · 4房 ${o.r4} · 5房+ ${o.r5}`],
         ['屋齡（戶）',`≤5年 ${o.a0} · 5–20年 ${o.a1} · 20–30年 ${o.a2} · 30年+ ${o.a3}`],
         ['其他',`中位 ${nf(o.medArea,1)} 坪 · 降價 ${o.down} · 含車位 ${o.carport}`]]);
   }else if(v.ds==='rent'){
-    body=`<div class="big">${nf(o.medPing)} <small>元/坪·月 中位數</small></div>
+    body=`<div class="big">${nf(o.medPing)} <small>元/坪·月 中位數${isRange()?'（各週中位數加權平均）':''}</small></div>
     <div>平均 ${nf(o.meanPing)} · ${nf(o.n)} 戶 · <span class="${pctCls(chg)}">較前期 ${pct(chg)}</span></div>`+
     kv([['月租（元）',`中位 ${nf(o.med)} / 平均 ${nf(o.mean)}`],['房型（戶）',`1房1廳 ${o.r11} · 1房 ${o.r1} · 2房 ${o.r2} · 3房 ${o.r3} · 4房 ${o.r4} · 5房+ ${o.r5}`],
         ['其他',`中位 ${nf(o.medArea,1)} 坪 · 可養寵物 ${o.pet} · 有電梯 ${o.elev} · 近捷運 ${o.metro}`]]);
   }else{
-    body=`<div class="big">${o.med==null?'–':nf(o.med,1)} <small>萬元/坪 中位數</small></div>
+    body=`<div class="big">${o.med==null?'–':nf(o.med,1)} <small>萬元/坪 中位數${isRange()?'（各週中位數加權平均）':''}</small></div>
     <div>平均 ${nf(o.mean,1)} · 開價 ${o.n} 案 / 共 ${o.nAll} 案 · <span class="${pctCls(chg)}">較前期 ${pct(chg)}</span></div>`+
     kv([['建案狀態',`新成屋 ${o.done} · 預售/待確認 ${o.pre}`],
         ['提供房型（案）',`1房 ${o.r1} · 2房 ${o.r2} · 3房 ${o.r3} · 4房 ${o.r4} · 5房+ ${o.r5}`]]);
