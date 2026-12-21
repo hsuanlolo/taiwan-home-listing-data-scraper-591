@@ -500,9 +500,33 @@ def clear_checkpoints(tag: str, cache_dir: str = "data/cache"):
         f.unlink()
 
 
-def paginate_city(client, logger, *, tag, city_name, region_id, api, make_params,
-                  items_of, id_of, page_size, max_pages, keep=None,
-                  consecutive_fail_limit=8, cache_dir="data/cache"):
+def paginate_city(client, logger, **kw):
+    """Run _paginate_once up to SCRAPE_PASSES times and union the results.
+
+    591 re-ranks listings between requests, so one walk over the pages sees the same
+    listing twice and misses others (about 80% unique). Extra walks pick up the misses.
+    """
+    passes = int(os.environ.get("SCRAPE_PASSES", "1"))
+    items, seen, stats = [], set(), None
+    for k in range(passes):
+        got, st = _paginate_once(client, logger, pass_no=k, **kw)
+        for it in got:
+            iid = kw["id_of"](it)
+            if iid not in seen:
+                seen.add(iid)
+                items.append(it)
+        stats = {"total": max(st["total"], (stats or st)["total"]), "got": len(items),
+                 "missed": st["missed"], "aborted": st["aborted"] or bool(stats and stats["aborted"])}
+        logger.info("%s after pass %d/%d: %d unique of %d (%.1f%%)", kw["city_name"], k + 1, passes,
+                    len(items), stats["total"], len(items) / stats["total"] * 100 if stats["total"] else 0)
+        if stats["aborted"] or (stats["total"] and len(items) >= 0.99 * stats["total"]):
+            break
+    return items, stats
+
+
+def _paginate_once(client, logger, *, tag, city_name, region_id, api, make_params,
+                   items_of, id_of, page_size, max_pages, keep=None,
+                   consecutive_fail_limit=8, cache_dir="data/cache", pass_no=0):
     """Walk every page of one city's listing API.
 
     Stops when the offset passes the reported total (not on a short page).
@@ -512,7 +536,8 @@ def paginate_city(client, logger, *, tag, city_name, region_id, api, make_params
     """
     shard_k, shard_n = (int(x) for x in os.environ.get("SCRAPE_SHARD", "0/1").split("/"))
     shard_tag = f"_s{shard_k}of{shard_n}" if shard_n > 1 else ""
-    ck = Path(cache_dir) / f"ckpt_{tag}_{region_id}{shard_tag}_{today_str()}.jsonl"
+    pass_tag = f"_p{pass_no}" if pass_no else ""
+    ck = Path(cache_dir) / f"ckpt_{tag}_{region_id}{shard_tag}{pass_tag}_{today_str()}.jsonl"
     ck.parent.mkdir(parents=True, exist_ok=True)
     items, seen, done_pages, total, finished = [], set(), set(), 0, False
     if ck.exists():

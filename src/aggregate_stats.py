@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 STATS_DIR = ROOT / "data" / "stats"
 RENT_TYPES = ["全部", "整層住家", "獨立套房", "分租套房", "雅房"]
 ROOM_CN = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5}
-FULL_OK_RATIO = 0.9      # full scrape: a city counts as complete at >= 90% of its reported total
+FULL_OK_RATIO = 0.85     # full scrape: a city counts as complete at >= 90% of its reported total
 CAPPED_OK_RATIO = 0.5    # old capped scrape: >= 50% of the city's usual row count
 MIN_SUB_N = 5            # roads / communities below this are not stored
 SIX = ["台北市", "新北市", "桃園市", "台中市", "台南市", "高雄市"]

@@ -13,6 +13,7 @@ Outputs:
     data/output/591_new_developments.csv     – deduplicated final
 """
 
+import json
 import os
 import re
 import sys
