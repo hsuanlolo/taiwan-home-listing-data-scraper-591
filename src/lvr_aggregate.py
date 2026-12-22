@@ -143,7 +143,7 @@ def latest_month(df):
 def main():
     data = {k: clean(k, v) for k, v in load().items()}
     last = latest_month(data["resale"])
-    months = pd.period_range(end=last, periods=last.month + 1, freq="M")  # this year plus last December
+    months = pd.period_range("2025-12", last, freq="M")  # every month the 591 weeks can point at
     quarters = [str(q) for q in pd.period_range("2014Q1", last.asfreq("Q"), freq="Q")]
     out = {"updated": datetime.date.today().isoformat(), "windowMonths": WINDOW_MONTHS,
            "latestMonth": str(last), "quarters": quarters, "windows": {}, "history": {}}

@@ -14,20 +14,22 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
 STATS_DIR = ROOT / "data" / "stats"
-YEAR = 2026
+FIRST_MONDAY = dt.date.fromisocalendar(2026, 1, 1)  # week index 1 = first week of the 591 data
 RECENT_SUB_WEEKS = 12   # road / community detail is embedded for this many latest full weeks
 RENT_TYPES = ["全部", "整層住家", "獨立套房", "分租套房", "雅房"]
 CITIES_N = 6
 
 
-def iso_week(date):
-    y, w, _ = dt.date.fromisoformat(date).isocalendar()
-    return y, w
+def week_index(date):
+    """Running week number that keeps counting across years."""
+    return (dt.date.fromisoformat(date) - FIRST_MONDAY).days // 7 + 1
 
 
-def week_range(w):
-    start = dt.date.fromisocalendar(YEAR, w, 1)
-    return start.isoformat(), (start + dt.timedelta(days=6)).isoformat()
+def week_info(i):
+    start = FIRST_MONDAY + dt.timedelta(weeks=i - 1)
+    year, week, _ = start.isocalendar()
+    return {"w": i, "year": year, "week": week, "start": start.isoformat(),
+            "end": (start + dt.timedelta(days=6)).isoformat()}
 
 
 def choose_weeks(stats, name):
@@ -37,8 +39,8 @@ def choose_weeks(stats, name):
         block = s["datasets"].get(name)
         if not block:
             continue
-        y, w = iso_week(s["date"])
-        if y != YEAR:
+        w = week_index(s["date"])
+        if w < 1:
             continue
         inc = set(s["incomplete"].get(name, []))
         n_ok = len([c for c in block["cityRows"] if c not in inc])
@@ -80,12 +82,10 @@ def main():
             d["comms"] = {w: chosen[w]["datasets"][name].get("comms", {}) for w in recent_full}
         datasets[name] = d
 
-    weeks = []
-    for w in range(1, 54):
-        s, e = week_range(w)
-        weeks.append({"w": w, "start": s, "end": e})
+    last = max(max(d["dates"]) for d in datasets.values())
+    weeks = [week_info(i) for i in range(1, max(53, last) + 1)]
 
-    payload = {"year": YEAR, "weeks": weeks, "rentTypes": RENT_TYPES, "datasets": datasets,
+    payload = {"weeks": weeks, "rentTypes": RENT_TYPES, "datasets": datasets,
                "generated": dt.date.today().isoformat()}
     lvr = ROOT / "data" / "lvr_stats" / "lvr.json"
     payload["lvr"] = json.loads(lvr.read_text(encoding="utf-8")) if lvr.exists() else None

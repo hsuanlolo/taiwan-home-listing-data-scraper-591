@@ -41,6 +41,7 @@ select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:8
 .weekpick{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0 2px}
 .weekpick select,.weekpick button{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
 .weekpick button{cursor:pointer}
+.weekpick button:disabled{opacity:.4;cursor:default}
 .weekpick button:hover{border-color:var(--accent);color:var(--accent)}
 .weekbar .cell.ok.capped{background:#dbe7ff}
 .weekbar .cell.ok.full{background:#6b97f0}
@@ -151,7 +152,10 @@ td.key{font-weight:600}
       <button type="button" data-last="1">最新一週</button>
       <button type="button" data-last="4">近 4 週</button>
       <button type="button" data-last="13">近 3 個月</button>
-      <button type="button" data-last="53">全部</button>
+      <button type="button" data-last="52">近 1 年</button>
+      <button type="button" data-last="0">全部</button>
+      <button type="button" data-shift="-13" title="週列往前看">‹ 更早</button>
+      <button type="button" data-shift="13" title="週列往後看">更新 ›</button>
     </div>
     <div class="weekbar" id="weekbar" tabindex="0" aria-label="週數選擇，左右鍵換週，Shift 加左右鍵擴大範圍">
       <div id="band" class="band"><span class="handle l"></span><span class="handle r"></span></div>
@@ -313,7 +317,9 @@ function prevMapR(){
 }
 function weekLabel(ws){
   const f=ws[0],l=ws[ws.length-1];
-  return ws.length===1?`第 ${f} 週`:`第 ${f}–${l} 週（${ws.length} 週）`;
+  const a=DATA.weeks[f-1], b=DATA.weeks[l-1];
+  if(ws.length===1)return `${a.year} 第 ${a.week} 週`;
+  return (a.year===b.year?`${a.year} 第 ${a.week}–${b.week} 週`:`${a.year} 第 ${a.week} 週 – ${b.year} 第 ${b.week} 週`)+`（${ws.length} 週）`;
 }
 /* ---------- map metric and colour scale ---------- */
 const TOTAL={resale:{f:'medTotal',label:'總價中位數',unit:'萬元',dec:0},rent:{f:'med',label:'月租中位數',unit:'元/月',dec:0}};
@@ -521,7 +527,7 @@ function render(){
   renderLegend(cur); renderSummary(cur,inc); renderTable(cur); renderDrill(); renderHistory();
   const wl=DATA.weeks[ws[ws.length-1]-1], w0=DATA.weeks[w-1], mode=curMode();
   const cut=state.wEnd!=null&&availWeeks().some(x=>x>=state.week&&x<=state.wEnd&&!ws.includes(x))?'（區間含舊樣本週與完整資料週，兩者不能混算，只採計週數較多的那一種）':'';
-  $('wk').innerHTML=`${DATA.year} ${weekLabel(ws)} <span class="badge ${mode}">${mode==='full'?'完整資料':'舊樣本週'}</span>`;
+  $('wk').innerHTML=`${weekLabel(ws)} <span class="badge ${mode}">${mode==='full'?'完整資料':'舊樣本週'}</span>`;
   $('wkdates').textContent=ws.length===1?`${md(w0.start)} – ${md(w0.end)} · 資料日期 ${md(DS[v.ds].dates[w])}`:
     `${md(w0.start)} – ${md(wl.end)} · 多週合併：中位數與平均為各週依戶數加權平均，戶數為每週平均${cut}`;
   updateBand();
@@ -646,7 +652,7 @@ const tip=$('tip');
 function tipHtml(f){
   const v=V(),k=keyOf(f),ws=rangeWeeks(),w=ws[0],cur=curMap(),o=cur&&cur.get(k);
   const city=f.properties.COUNTYNAME,dist=f.properties.TOWNNAME;
-  const head=`<h4>${city} ${dist}</h4><div class="meta">${DATA.year} ${weekLabel(ws)}${ws.length===1?' · '+md(DS[v.ds].dates[w]):' · 多週加權'}</div>`;
+  const head=`<h4>${city} ${dist}</h4><div class="meta">${weekLabel(ws)}${ws.length===1?' · '+md(DS[v.ds].dates[w]):' · 多週加權'}</div>`;
   if(!o){
     const inc=ws.some(x=>(DS[v.ds].incomplete[x]||[]).includes(city));
     return head+`<div>${inc?'這個縣市本週抓取不完整，沒有計算。':'本週沒有這個區的資料。'}</div>`;
@@ -760,7 +766,7 @@ function buildViews(){
     state.view=b.dataset.v;state.sort=null;
     document.querySelectorAll('#views button,#views2 button').forEach(x=>x.classList.toggle('on',x.dataset.v===state.view));
     $('renttype').hidden=V().ds!=='rent';
-    state.wEnd=null;buildWeekbar();snapWeek(state.week,0);render();
+    state.wEnd=null;snapWeek(state.week,0);buildWeekbar();fitView();render();
   };
   for(const id of ['views','views2']){
     $(id).innerHTML=html;$(id).onclick=onView;
@@ -811,57 +817,83 @@ function snapWeek(target,dir){
   if(c==null)c=a.reduce((m,x)=>Math.abs(x-target)<Math.abs(m-target)?x:m,a[0]);
   state.week=c;
 }
-function cellLeft(w){return `calc(var(--pad) + ${(w-1)/52} * (100% - 2 * var(--pad)))`}
+/* The bar shows SPAN weeks starting at week v0: one year normally, more when the selection is longer. */
+const TOTAL_W=DATA.weeks.length, view={v0:Math.max(1,TOTAL_W-52),span:53};
+function cellLeft(w){return `calc(var(--pad) + ${(w-view.v0)/(view.span-1)} * (100% - 2 * var(--pad)))`}
+const clampStart=v=>Math.max(1,Math.min(TOTAL_W-view.span+1,v));
+/* Keep the selection visible; rebuild the bar only when the window actually moves. */
+function fitView(){
+  const s=state.week,e=selEnd(),span=Math.max(53,e-s+1),before=view.v0+'|'+view.span;
+  view.span=span;
+  let v0=view.v0;
+  if(e>v0+span-1)v0=e-span+1;
+  if(s<v0)v0=s;
+  view.v0=clampStart(v0);
+  if(before!==view.v0+'|'+view.span)buildWeekbar();
+}
 function buildWeekbar(){
   const bar=$('weekbar');bar.querySelectorAll('.cell').forEach(c=>c.remove());
-  const step=`calc((100% - 2 * var(--pad)) / 52 - 2px)`;
-  DATA.weeks.forEach(wk=>{
+  const step=`calc((100% - 2 * var(--pad)) / ${view.span-1} - ${view.span>80?1:2}px)`;
+  const shown=DATA.weeks.slice(view.v0-1,view.v0-1+view.span);
+  shown.forEach(wk=>{
     const d=document.createElement('div');
     d.className='cell'+(isAvail(wk.w)?' ok '+DS[V().ds].modes[wk.w]:'');
     d.style.left=cellLeft(wk.w);d.style.width=step;
-    d.title=`第 ${wk.w} 週（${md(wk.start)}–${md(wk.end)}）${isAvail(wk.w)?'':' · 無資料或資料不完整'}`;
+    d.title=`${wk.year} 第 ${wk.week} 週（${md(wk.start)}–${md(wk.end)}）${isAvail(wk.w)?'':' · 無資料或資料不完整'}`;
     bar.insertBefore(d,$('band'));
   });
   const mo=$('months');mo.innerHTML='';
-  for(let m=0;m<12;m++){
-    const first=`${DATA.year}-${String(m+1).padStart(2,'0')}-01`;
-    const wk=DATA.weeks.find(x=>x.start<=first&&first<=x.end)||DATA.weeks[0];
-    const s=document.createElement('span');s.textContent=(m+1)+'月';
+  const every=view.span>160?6:view.span>80?3:1;
+  shown.forEach(wk=>{
+    const end=new Date(wk.end+'T00:00:00Z');
+    if(end.getUTCDate()>7)return; // only the week that contains the 1st of a month
+    const m=end.getUTCMonth()+1;
+    if((m-1)%every)return;
+    const s=document.createElement('span');s.textContent=m===1?`${end.getUTCFullYear()}年`:m+'月';
     s.style.left=cellLeft(wk.w).replace(/var\(--pad\)/g,'22px');mo.appendChild(s);
-  }
+  });
+  document.querySelectorAll('.weekpick [data-shift]').forEach(x=>x.disabled=+x.dataset.shift<0?view.v0<=1:view.v0+view.span>TOTAL_W);
 }
 const selEnd=()=>state.wEnd??state.week;
+let dragging=false;
 function nearestAvail(w){const a=availWeeks();return a.reduce((m,x)=>Math.abs(x-w)<Math.abs(m-w)?x:m,a[0])}
 /* Select every week with data between a and b (either order). */
 function setRange(a,b){
   const lo=Math.min(a,b),hi=Math.max(a,b), in_=availWeeks().filter(x=>x>=lo&&x<=hi);
   const s=in_.length?in_[0]:nearestAvail(a), e=in_.length?in_[in_.length-1]:s;
   if(s===state.week&&e===selEnd())return;
-  state.week=s;state.wEnd=e>s?e:null;render();
+  state.week=s;state.wEnd=e>s?e:null;
+  if(!dragging)fitView();
+  render();
 }
 function updateBand(){
   const b=$('band'),s=state.week,e=selEnd();
-  b.style.left=`calc(${cellLeft(s)} - 8px)`;
-  b.style.width=`calc(${(e-s)/52} * (100% - 2 * var(--pad)) + 16px)`;
-  const a=availWeeks(), opt=w=>`<option value="${w}">第 ${w} 週（${md(DATA.weeks[w-1].start)}）</option>`;
+  // hide the part of the selection that has been scrolled out of the window
+  const from=Math.max(s,view.v0),to=Math.min(e,view.v0+view.span-1);
+  b.style.display=from>to?'none':'';
+  b.style.left=`calc(${cellLeft(from)} - 8px)`;
+  b.style.width=`calc(${(to-from)/(view.span-1)} * (100% - 2 * var(--pad)) + 16px)`;
+  const a=availWeeks(), opt=w=>{const k=DATA.weeks[w-1];return `<option value="${w}">${k.year} 第 ${k.week} 週（${md(k.start)}）</option>`};
   $('wfrom').innerHTML=a.map(opt).join(''); $('wto').innerHTML=a.map(opt).join('');
   $('wfrom').value=s; $('wto').value=e;
 }
 $('wfrom').addEventListener('change',e=>{const w=+e.target.value;setRange(w,Math.max(w,selEnd()))});
 $('wto').addEventListener('change',e=>{const w=+e.target.value;setRange(Math.min(w,state.week),w)});
 document.querySelector('.weekpick').addEventListener('click',e=>{
+  const sh=e.target.closest('button[data-shift]');
+  if(sh){view.v0=clampStart(view.v0+ +sh.dataset.shift);buildWeekbar();updateBand();return}
   const btn=e.target.closest('button[data-last]');if(!btn)return;
   const n=+btn.dataset.last, a=availWeeks();
   const done=a.filter(w=>!(DS[V().ds].incomplete[w]||[]).length), end=done.length?done[done.length-1]:a[a.length-1];
-  setRange(n===53?a[0]:Math.max(1,end-n+1), n===53?a[a.length-1]:end);
+  setRange(n===0?a[0]:Math.max(1,end-n+1), n===0?a[a.length-1]:end);
 });
 (function(){
   const bar=$('weekbar'),PAD=22;
-  const geo=()=>{const r=bar.getBoundingClientRect();return{left:r.left+PAD,step:(r.width-2*PAD)/52}};
-  const weekAt=x=>{const g=geo();return Math.max(1,Math.min(53,Math.round(1+(x-g.left)/g.step)))};
+  const geo=()=>{const r=bar.getBoundingClientRect();return{left:r.left+PAD,step:(r.width-2*PAD)/(view.span-1)}};
+  const weekAt=x=>{const g=geo();return Math.max(view.v0,Math.min(view.v0+view.span-1,Math.round(view.v0+(x-g.left)/g.step)))};
   // which part of the selection is under the pointer: left handle, right handle, body or nothing
   const zone=x=>{
-    const g=geo(),l=g.left+(state.week-1)*g.step-8,r=g.left+(selEnd()-1)*g.step+8;
+    const g=geo(),l=g.left+(state.week-view.v0)*g.step-8,r=g.left+(selEnd()-view.v0)*g.step+8;
     if(x>=l-18&&x<l)return 'l';
     if(x>r&&x<=r+18)return 'r';
     if(state.wEnd!=null&&x>=l&&x<=r)return 'move';
@@ -869,11 +901,12 @@ document.querySelector('.weekpick').addEventListener('click',e=>{
   };
   const CURSOR={l:'ew-resize',r:'ew-resize',move:'grab',new:'crosshair'};
   let drag=null;
+  const stop=()=>{drag=null;dragging=false};
   bar.addEventListener('pointerdown',e=>{
     if(e.button)return;
     e.preventDefault();bar.focus({preventScroll:true});
     const z=zone(e.clientX),w=weekAt(e.clientX);
-    drag={z,x:e.clientX,w,s:state.week,e:selEnd(),moved:false};
+    drag={z,x:e.clientX,w,s:state.week,e:selEnd(),moved:false};dragging=true;
     bar.setPointerCapture(e.pointerId);
   });
   bar.addEventListener('pointermove',e=>{
@@ -885,15 +918,15 @@ document.querySelector('.weekpick').addEventListener('click',e=>{
     if(drag.z==='l')setRange(drag.e,Math.min(w,drag.e));
     else if(drag.z==='r')setRange(drag.s,Math.max(w,drag.s));
     else if(drag.z==='move'){
-      const len=drag.e-drag.s, s=Math.max(1,Math.min(53-len,drag.s+w-drag.w));
+      const len=drag.e-drag.s, s=Math.max(1,Math.min(TOTAL_W-len,drag.s+w-drag.w));
       setRange(s,s+len);
     }else setRange(drag.w,w);
   });
   bar.addEventListener('pointerup',()=>{
     if(drag&&!drag.moved){const c=nearestAvail(drag.w);setRange(c,c)}
-    drag=null;
+    stop();
   });
-  bar.addEventListener('pointercancel',()=>{drag=null});
+  bar.addEventListener('pointercancel',stop);
   bar.addEventListener('keydown',e=>{
     const d=e.key==='ArrowLeft'?-1:e.key==='ArrowRight'?1:0;if(!d)return;
     e.preventDefault();
@@ -911,7 +944,7 @@ document.querySelector('.weekpick').addEventListener('click',e=>{
   // Open on the latest week in which every city is complete, so no city looks missing.
   const done=availWeeks().filter(w=>!(DS[V().ds].incomplete[w]||[]).length);
   state.week=done.length?done[done.length-1]:Math.max(...availWeeks());
-  layout();render();
+  fitView();layout();render();
   let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{layout();render()},150)});
 })();
 })();
