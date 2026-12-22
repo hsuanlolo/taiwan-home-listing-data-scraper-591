@@ -28,7 +28,7 @@ jobs:
         run: |
           python3 - >> "$GITHUB_OUTPUT" <<'PY'
           import json
-          shards = {"resales": 4, "rentals": 2, "new_developments": 1}
+          shards = {"resales": 6, "rentals": 2, "new_developments": 1}
           rows = [{"dataset": d, "city": c, "shard": k, "nshards": n}
                   for d, n in shards.items() for c in [1, 3, 6, 8, 15, 17] for k in range(n)]
           print("matrix=" + json.dumps({"include": rows}))
@@ -132,3 +132,20 @@ jobs:
             git pull --rebase origin "${GITHUB_REF_NAME}"
             git push
           fi
+
+      # Data is saved above either way; a red run makes GitHub email the owner.
+      - name: Fail if any city is missing or incomplete
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          s = json.load(open(f"data/stats/{os.environ['SCRAPE_DATE']}.json", encoding="utf-8"))
+          bad = []
+          for name in ("resale", "rent", "newdev"):
+              if s["mode"].get(name) != "full":
+                  bad.append(f"{name}: no full data")
+              elif s["incomplete"][name]:
+                  bad.append(f"{name}: incomplete {', '.join(s['incomplete'][name])}")
+          for line in bad:
+              print(f"::error::{line}")
+          sys.exit(1 if bad else 0)
+          PY
