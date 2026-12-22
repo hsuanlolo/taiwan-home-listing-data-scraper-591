@@ -180,7 +180,7 @@ td.key{font-weight:600}
     </div>
     <div class="tablewrap" style="margin-top:10px"><table id="tbl"></table></div>
     <ul class="foot">
-      <li>地圖預設用「每坪單價」中位數、並和所屬縣市的中位水準比較（黃色為該市一般水準，紅色比它貴，綠色比它便宜；縣市可複選，切到「所選縣市合併相對」會改用所選縣市合在一起的中位水準；縣市水準是該市各區中位數依戶數加權的中位數）。不同縣市的同一個顏色不代表同樣的價格，要跨市比價請切到「六都統一」。增長率是和前一段相同週數比較，單週容易跳動，建議選多週看。中古屋為萬元/坪，租屋為每坪每月租金（元），新建案為開價區間中點（萬元/坪）。總價與月租放在資訊框和表格當參考。</li>
+      <li>地圖預設用「每坪單價」中位數、並和所屬縣市的中位水準比較（黃色為該市一般水準，紅色比它貴，綠色比它便宜；縣市可複選，切到「所選縣市合併相對」會改把所選縣市的區放在一起比：黃色是合併中位數，顏色從最便宜的區拉到最貴的區，最貴的一端延伸到紫色；縣市水準是該市各區中位數依戶數加權的中位數）。不同縣市的同一個顏色不代表同樣的價格，要跨市比價請切到「六都統一」。增長率是和前一段相同週數比較，單週容易跳動，建議選多週看。中古屋為萬元/坪，租屋為每坪每月租金（元），新建案為開價區間中點（萬元/坪）。總價與月租放在資訊框和表格當參考。</li>
       <li>深藍週是完整資料：每個縣市抓取全部刊登，區、路段、社區的數字代表整個市場。淺藍週是早期的樣本：每縣市只抓到最新刊登的 1,800 筆（約為中古屋全量的 4%），偏向新刊登的物件，水準與完整資料週不同，所以兩段之間的「較前期」不計算。</li>
       <li>樣本少於門檻（中古屋、租屋 5 筆；新建案 3 個開價建案）的區不上色。某縣市當週抓取不完整時，整個縣市標示為資料不完整，不用殘缺資料計算。路段與社區排行預設只列 10 筆以上，5–9 筆需勾選才顯示。</li>
       <li>中古屋與租屋已排除車位。平均數容易受極端值影響，建議以中位數為準；區級樣本小時，單週中位數仍會有波動。新建案僅計算以「萬/坪」開價的建案，價格待定或以「萬/戶」開價者不計入中位數。</li>
@@ -346,6 +346,19 @@ const REL_SPAN=0.4, GROWTH_SPAN=0.1;
 const clamp01=x=>Math.max(0,Math.min(1,x));
 const diverge=(x,span)=>d3.interpolateRdYlGn(clamp01(.5-x/(2*span)));
 const linear=(val,lo,hi)=>d3.interpolateRdYlGn(1-clamp01((val-lo)/(hi-lo)));
+/* Pooled comparison: stretch the colours over the whole spread of the selected districts.
+   Yellow stays at the pooled median; each half is scaled on its own up to the cheapest and
+   dearest district, and the top runs on into purple so expensive districts stay distinct. */
+const POOL_COLORS=['#006837','#a6d96a','#ffffbf','#fdae61','#d73027','#4a0a6b'];
+function poolScale(cur,field){
+  const vals=[];
+  cur.forEach((o,k)=>{if(picked(k.split('|')[0])&&sz(o)>=V().minN&&o[field]!=null)vals.push(o[field])});
+  if(!vals.length)return null;
+  vals.sort(d3.ascending);
+  const mid=Object.values(groupBase(cur,field))[0], lo=Math.min(vals[0],mid), hi=Math.max(vals[vals.length-1],mid);
+  const stops=[lo,(lo+mid)/2,mid,mid+(hi-mid)/3,mid+(hi-mid)*2/3,hi];
+  return{lo,mid,hi,color:d3.scaleLinear().domain(stops).range(POOL_COLORS).clamp(true)};
+}
 /* Returns key -> colour (or null when the district should stay grey). */
 function colorer(cur){
   const v=V(), m=metricInfo();
@@ -353,6 +366,10 @@ function colorer(cur){
     const prev=prevMapR();
     return k=>{const o=cur.get(k),p=prev&&prev.get(k);
       return o&&p&&p[v.med]&&o[v.med]!=null&&sz(o)>=v.minN&&sz(p)>=v.minN?diverge(o[v.med]/p[v.med]-1,GROWTH_SPAN):null};
+  }
+  if(state.scale==='group'){
+    const ps=poolScale(cur,m.f);
+    return k=>{const o=cur.get(k);return ps&&o&&sz(o)>=v.minN&&o[m.f]!=null?ps.color(o[m.f]):null};
   }
   const rel=state.scale!=='all', base=rel?baseFor(cur,m.f):null, dom=rel?null:domain();
   return k=>{const o=cur.get(k);
@@ -443,13 +460,18 @@ function renderLegend(cur){
     fn=t=>diverge((t*2-1)*GROWTH_SPAN,GROWTH_SPAN);
     left=`−${GROWTH_SPAN*100}% 以下 · 下跌`; right=`上漲 · +${GROWTH_SPAN*100}% 以上`;
     if(!prevMapR())note='<div class="nd">這個區間沒有可比較的前期</div>';
+  }else if(state.scale==='group'){
+    const ps=poolScale(cur,m.f), names=state.cities.length?state.cities.join('＋'):'六都';
+    title=`<b>${m.label}</b>（${m.unit}）<br>所選縣市的區一起比`;
+    fn=t=>ps?ps.color(t<.5?ps.lo+(ps.mid-ps.lo)*t*2:ps.mid+(ps.hi-ps.mid)*(t*2-1)):NODATA;
+    left=ps?`最低 ${nf(ps.lo,m.dec)}`:''; right=ps?`最高 ${nf(ps.hi,m.dec)}`:'';
+    if(ps)note=`<div class="nd">黃色＝${names}中位 ${nf(ps.mid,m.dec)}</div>`;
   }else if(state.scale!=='all'){
-    const group=state.scale==='group';
-    title=`<b>${m.label}</b><br>和${group?'所選縣市合併':'所屬縣市'}的中位水準比`;
+    title=`<b>${m.label}</b><br>和所屬縣市的中位水準比`;
     fn=t=>diverge((t*2-1)*REL_SPAN,REL_SPAN);
     left=`低 ${REL_SPAN*100}% 以上 · 相對便宜`; right=`相對貴 · 高 ${REL_SPAN*100}% 以上`;
     const base=baseFor(cur,m.f), list=SIX.filter(c=>picked(c)&&base[c]!=null);
-    note='<div class="nd">黃色＝'+(group?`${state.cities.length?state.cities.join('＋'):'六都'} ${list.length?nf(base[list[0]],m.dec):'–'}`:list.map(c=>`${c} ${nf(base[c],m.dec)}`).join(' · '))+`（${m.unit}）</div>`;
+    note='<div class="nd">黃色＝'+list.map(c=>`${c} ${nf(base[c],m.dec)}`).join(' · ')+`（${m.unit}）</div>`;
   }else{
     const [lo,hi]=domain();
     title=`<b>${m.label}</b>（${m.unit}，六都同一標準）`;
