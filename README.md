@@ -1,5 +1,11 @@
 # 591 Taiwan Real Estate Pipeline
 
+## Dashboard
+
+**[開啟房價地圖 Open the dashboard](https://hsuanlolo.github.io/taiwan-home-listing-data-scraper-591/)**
+
+The page is rebuilt by GitHub Actions every Friday (and on every manual run of the scrape workflow), then published to GitHub Pages automatically.
+
 Automated pipeline to collect, store, and analyze rental, resale, and new development listing data from [591.com.tw](https://www.591.com.tw/).
 
 ## Project Structure
