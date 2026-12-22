@@ -100,7 +100,7 @@ select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:8
 .town.six{cursor:pointer}
 .town.hl{stroke:#111;stroke-width:1.8px}
 .town.sel{stroke:#2563eb;stroke-width:2.6px}
-.countyline{fill:none;stroke:#7b8794;stroke-width:.9px;pointer-events:none}
+.countyline{fill:none;stroke:#27313f;stroke-width:1.7px;stroke-opacity:.8;stroke-linejoin:round;pointer-events:none}
 .panel{position:absolute;background:rgba(255,255,255,.94);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:12.5px}
 #legend{left:14px;bottom:14px;width:230px}
 #legend .bar{height:12px;border-radius:6px;margin:6px 0 4px}
@@ -150,7 +150,7 @@ td.key{font-weight:600}
     <details class="dd" id="citydd"><summary id="citysum">全部六都</summary><div class="menu" id="citymenu"></div></details>
     <select id="dsel" aria-label="行政區"></select>
     <label class="sel">地圖顏色 <select id="metric"><option value="unit">每坪單價</option><option value="total">總價</option><option value="growth">增長率</option></select></label>
-    <label class="sel">比較 <select id="scale"><option value="city">各縣市內相對</option><option value="group">所選縣市一起比</option><option value="all">六都同一價格色階</option></select></label>
+    <label class="sel">比較 <select id="scale"><option value="city">各縣市自己比</option><option value="group">所選縣市一起比</option></select></label>
   </div>
 
   <div class="card">
@@ -207,7 +207,7 @@ td.key{font-weight:600}
     </div>
     <div class="tablewrap" style="margin-top:10px"><table id="tbl"></table></div>
     <details><summary class="sub">資料說明</summary><ul class="foot">
-      <li>地圖預設用「每坪單價」中位數、並和所屬縣市的中位水準比較（黃色為該市一般水準，紅色比它貴，綠色比它便宜；縣市可複選，切到「所選縣市合併相對」會改把所選縣市的區放在一起比：黃色是合併中位數，顏色從最便宜的區拉到最貴的區，最貴的一端延伸到紫色；縣市水準是該市各區中位數依戶數加權的中位數）。不同縣市的同一個顏色不代表同樣的價格，要跨市比價請切到「六都統一」。增長率是和前一段相同週數比較，單週容易跳動，建議選多週看。中古屋為萬元/坪，租屋為每坪每月租金（元），新建案為開價區間中點（萬元/坪）。總價與月租放在資訊框和表格當參考。</li>
+      <li>地圖色階全部統一：綠色最低，黃色是中位水準，紅色最高，深紅是最頂端；增長率則是綠色下跌、黃色持平、紅色上漲。「各縣市自己比」每個市用自己的中位與高低點上色，所以不同市的同一顏色不代表同樣價格；要跨市比價請選「所選縣市一起比」。只選一個縣市時兩者相同。顏色是相對於目前選的期間與縣市，跨期間比較請用「時期比較」。</li>
       <li>實價登錄是成交價，來源為內政部不動產成交案件實際資訊（政府資料開放授權條款第 1 版）。表格和資訊框的成交值取所選週所在月份往前 6 個月，超過最新資料月份時取最新的 6 個月。中古屋對應買賣，新建案對應預售屋（已排除解約），租屋對應租賃。只計住宅類建物，排除親友等特殊關係、政府標讓售、僅車位等交易，單價採官方欄位。</li>
       <li>「開價比成交」是 591 開價中位數除以成交中位數再減 1。兩邊的物件組合（屋齡、坪數、類型）和時間不同，只能當作大致的價差參考。淺藍週的 591 樣本偏向最新刊登，差距更需要保留看待。</li>
       <li>深藍週是完整資料：每個縣市抓取全部刊登，區、路段、社區的數字代表整個市場。淺藍週是早期的樣本：每縣市只抓到最新刊登的 1,800 筆（約為中古屋全量的 4%），偏向新刊登的物件，水準與完整資料週不同，所以兩段之間的「較前期」不計算。</li>
@@ -401,51 +401,52 @@ function groupBase(cur,field){
   return out;
 }
 const baseFor=(cur,field)=>state.scale==='group'?groupBase(cur,field):cityBase(cur,field);
-const domCache={};
-function domain(){
-  const v=V(), m=metricInfo(), ck=v.ds+'|'+variant()+'|'+m.f;
-  if(domCache[ck])return domCache[ck];
-  const vals=[];
-  for(const w of availWeeks()){const mp=weekMap(v.ds,w);if(mp)mp.forEach(o=>{if(o.n>=v.minN&&o[m.f]!=null)vals.push(o[m.f])})}
-  vals.sort(d3.ascending);
-  return domCache[ck]=[d3.quantile(vals,.05),d3.quantile(vals,.99)];
+/* One palette for every category, metric and comparison: green = lowest, yellow = middle,
+   red = highest, dark red = the very top. */
+const PALETTE=['#1a7f37','#8cc665','#fff1a0','#fdae61','#d7301f','#7f0000'], PAL_AT=[0,25,50,66,83,100];
+/* Yellow sits on the typical level. The other stops follow how the districts are spread,
+   so a few extreme districts (common for land) do not wash out everyone else. */
+function priceScale(vals,mid){
+  vals=vals.slice().sort(d3.ascending);
+  const lo=Math.min(vals[0],mid), hi=Math.max(vals[vals.length-1],mid);
+  const below=vals.filter(x=>x<mid), above=vals.filter(x=>x>mid);
+  const stops=[lo,below.length?d3.quantile(below,.5):mid,mid,
+    above.length?d3.quantile(above,.5):mid,above.length?d3.quantile(above,.85):mid,hi];
+  const color=d3.scaleLinear().domain(stops).range(PALETTE).clamp(true);
+  return{lo,mid,hi,color:x=>x===mid?PALETTE[2]:color(x)};
 }
-const REL_SPAN=0.4, GROWTH_SPAN=0.1;
-const clamp01=x=>Math.max(0,Math.min(1,x));
-const diverge=(x,span)=>d3.interpolateRdYlGn(clamp01(.5-x/(2*span)));
-const linear=(val,lo,hi)=>d3.interpolateRdYlGn(1-clamp01((val-lo)/(hi-lo)));
-/* Pooled comparison: stretch the colours over the whole spread of the selected districts.
-   Yellow stays at the pooled median; each half is scaled on its own up to the cheapest and
-   dearest district, and the top runs on into purple so expensive districts stay distinct. */
-const POOL_COLORS=['#006837','#a6d96a','#ffffbf','#fdae61','#d73027','#4a0a6b'];
-function poolScale(cur,field){
-  const vals=[];
-  cur.forEach((o,k)=>{if(picked(k.split('|')[0])&&sz(o)>=V().minN&&o[field]!=null)vals.push(o[field])});
-  if(!vals.length)return null;
-  vals.sort(d3.ascending);
-  const mid=Object.values(groupBase(cur,field))[0], lo=Math.min(vals[0],mid), hi=Math.max(vals[vals.length-1],mid);
-  const stops=[lo,(lo+mid)/2,mid,mid+(hi-mid)/3,mid+(hi-mid)*2/3,hi];
-  return{lo,mid,hi,color:d3.scaleLinear().domain(stops).range(POOL_COLORS).clamp(true)};
+/* One scale per city, or one for all selected cities together. */
+function priceScales(cur,field){
+  const v=V(), base=baseFor(cur,field), by={}, out={};
+  cur.forEach((o,k)=>{
+    const c=k.split('|')[0];
+    if(sz(o)<v.minN||o[field]==null||(state.scale==='group'&&!picked(c)))return;
+    (by[state.scale==='group'?'all':c]=by[state.scale==='group'?'all':c]||[]).push(o[field]);
+  });
+  if(state.scale==='group'){
+    const one=by.all?priceScale(by.all,Object.values(base)[0]):null;
+    SIX.forEach(c=>out[c]=one);
+  }else for(const c in by)out[c]=priceScale(by[c],base[c]);
+  return out;
+}
+const growthOf=(o,p)=>{const v=V();return o&&p&&p[v.med]&&o[v.med]!=null&&sz(o)>=v.minN&&sz(p)>=v.minN?o[v.med]/p[v.med]-1:null};
+/* Zero is yellow; the ends are set by how much the selected districts actually moved. */
+function growthScale(cur,prev){
+  const moves=[];
+  cur.forEach((o,k)=>{const g=prev&&growthOf(o,prev.get(k));if(g!=null&&picked(k.split('|')[0]))moves.push(Math.abs(g))});
+  const sp=Math.max(.02,moves.length?d3.quantile(moves.sort(d3.ascending),.95):.1);
+  return{span:sp,color:d3.scaleLinear().domain([-sp,-sp/2,0,sp/3,sp*2/3,sp]).range(PALETTE).clamp(true)};
 }
 /* Returns key -> colour (or null when the district should stay grey). */
 function colorer(cur){
   const v=V(), m=metricInfo();
   if(m.growth){
-    const prev=prevMapR();
-    return k=>{const o=cur.get(k),p=prev&&prev.get(k);
-      return o&&p&&p[v.med]&&o[v.med]!=null&&sz(o)>=v.minN&&sz(p)>=v.minN?diverge(o[v.med]/p[v.med]-1,GROWTH_SPAN):null};
+    const prev=prevMapR(), sc=growthScale(cur,prev);
+    return k=>{const g=prev?growthOf(cur.get(k),prev.get(k)):null;return g==null?null:sc.color(g)};
   }
-  if(state.scale==='group'){
-    const ps=poolScale(cur,m.f);
-    return k=>{const o=cur.get(k);return ps&&o&&sz(o)>=v.minN&&o[m.f]!=null?ps.color(o[m.f]):null};
-  }
-  const rel=state.scale!=='all', base=rel?baseFor(cur,m.f):null, dom=rel?null:domain();
-  return k=>{const o=cur.get(k);
-    if(!o||sz(o)<v.minN||o[m.f]==null)return null;
-    if(!rel)return linear(o[m.f],dom[0],dom[1]);
-    const b=base[k.split('|')[0]];
-    return b?diverge(o[m.f]/b-1,REL_SPAN):null;
-  };
+  const scales=priceScales(cur,m.f);
+  return k=>{const o=cur.get(k), sc=scales[k.split('|')[0]];
+    return o&&sc&&sz(o)>=v.minN&&o[m.f]!=null?sc.color(o[m.f]):null};
 }
 function syncMetricUI(){
   if(state.metric==='total'&&!TOTAL[V().ds])state.metric='unit';
@@ -762,33 +763,27 @@ function render(){
 }
 function renderLegend(cur){
   const v=V(), m=metricInfo();
-  let title, fn, left, right, note='';
+  let title, left, mid, right, note='';
   if(m.growth){
-    title=`<b>${m.label}</b>（和前一段相同週數比較）`;
-    fn=t=>diverge((t*2-1)*GROWTH_SPAN,GROWTH_SPAN);
-    left=`−${GROWTH_SPAN*100}% 以下 · 下跌`; right=`上漲 · +${GROWTH_SPAN*100}% 以上`;
-    if(!prevMapR())note='<div class="nd">這個區間沒有可比較的前期</div>';
-  }else if(state.scale==='group'){
-    const ps=poolScale(cur,m.f), names=state.cities.length?state.cities.join('＋'):'六都';
-    title=`<b>${m.label}</b>（${m.unit}）<br>所選縣市的區一起比`;
-    fn=t=>ps?ps.color(t<.5?ps.lo+(ps.mid-ps.lo)*t*2:ps.mid+(ps.hi-ps.mid)*(t*2-1)):NODATA;
-    left=ps?`最低 ${nf(ps.lo,m.dec)}`:''; right=ps?`最高 ${nf(ps.hi,m.dec)}`:'';
-    if(ps)note=`<div class="nd">黃色＝${names}中位 ${nf(ps.mid,m.dec)}</div>`;
-  }else if(state.scale!=='all'){
-    title=`<b>${m.label}</b><br>和所屬縣市的中位水準比`;
-    fn=t=>diverge((t*2-1)*REL_SPAN,REL_SPAN);
-    left=`低 ${REL_SPAN*100}% 以上 · 相對便宜`; right=`相對貴 · 高 ${REL_SPAN*100}% 以上`;
-    const base=baseFor(cur,m.f), list=SIX.filter(c=>picked(c)&&base[c]!=null);
-    note='<div class="nd">黃色＝'+list.map(c=>`${c} ${nf(base[c],m.dec)}`).join(' · ')+`（${m.unit}）</div>`;
+    const prev=prevMapR(), sc=growthScale(cur,prev), p=(sc.span*100).toFixed(0);
+    title=`<b>${m.label}</b><br>和前一段相同長度的期間比`;
+    left=`−${p}% 下跌`; mid='持平'; right=`上漲 +${p}%`;
+    if(!prev)note='<div class="nd">這個期間沒有可比較的前期</div>';
   }else{
-    const [lo,hi]=domain();
-    title=`<b>${m.label}</b>（${m.unit}，六都同一標準）`;
-    fn=t=>linear(lo+(hi-lo)*t,lo,hi);
-    left=`${nf(lo,m.dec)} 以下 · 便宜`; right=`貴 · ${nf(hi,m.dec)} 以上`;
+    const scales=priceScales(cur,m.f), cities=SIX.filter(c=>picked(c)&&scales[c]);
+    const together=state.scale==='group'||cities.length<2;
+    title=`<b>${m.label}</b>（${m.unit}）<br>${state.scale==='group'?'所選縣市一起比':'各縣市自己比'}`;
+    const sc=scales[cities[0]];
+    if(together){
+      left=sc?`最低 ${nf(sc.lo,m.dec)}`:'';mid=sc?`中位 ${nf(sc.mid,m.dec)}`:'';right=sc?`最高 ${nf(sc.hi,m.dec)}`:'';
+    }else{
+      left='該市最低';mid='該市中位';right='該市最高';
+      note='<div class="nd">黃色＝'+cities.map(c=>`${c} ${nf(scales[c].mid,m.dec)}`).join(' · ')+'</div>';
+    }
   }
-  const stops=d3.range(0,1.001,.1).map(fn).join(',');
+  const stops=PALETTE.map((c,i)=>`${c} ${PAL_AT[i]}%`).join(',');
   $('legend').innerHTML=`${title}<div class="bar" style="background:linear-gradient(90deg,${stops})"></div>
-  <div class="lab"><span>${left}</span><span>${right}</span></div>${note}
+  <div class="lab"><span>${left}</span><span>${mid}</span><span>${right}</span></div>${note}
   <div class="nd"><i></i>無資料或樣本不足（&lt;${v.minN}）</div>`;
 }
 function renderSummary(cur,inc){
