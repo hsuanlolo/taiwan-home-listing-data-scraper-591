@@ -38,11 +38,6 @@ select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:8
 .handle::after{content:'';position:absolute;left:4px;right:4px;top:11px;bottom:11px;border-left:2px solid #fff;border-right:2px solid #fff}
 .handle.l{left:-15px;border-radius:7px 0 0 7px}
 .handle.r{right:-15px;border-radius:0 7px 7px 0}
-.weekpick{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0 2px}
-.weekpick select,.weekpick button{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
-.weekpick button{cursor:pointer}
-.weekpick button:disabled{opacity:.4;cursor:default}
-.weekpick button:hover{border-color:var(--accent);color:var(--accent)}
 .weekbar .cell.ok.capped{background:#dbe7ff}
 .weekbar .cell.ok.full{background:#6b97f0}
 .badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600}
@@ -67,6 +62,17 @@ select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:8
 #hist text{fill:var(--muted);font-size:11.5px}
 #htip{position:absolute;top:6px;pointer-events:none;display:none;background:#fff;border:1px solid #cfd6de;border-radius:8px;padding:6px 10px;font-size:12px;white-space:nowrap;box-shadow:0 4px 14px rgba(20,30,50,.15)}
 #htip i{display:inline-block;width:10px;height:3px;margin-right:6px;vertical-align:middle}
+.bar1{position:sticky;top:0;z-index:15;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 16px}
+.dd{position:relative}
+.dd summary{list-style:none;cursor:pointer;padding:5px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;min-width:130px}
+.dd summary::-webkit-details-marker{display:none}
+.dd summary::after{content:'▾';float:right;margin-left:8px;color:var(--muted)}
+.dd .menu{position:absolute;top:calc(100% + 4px);left:0;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(20,30,50,.16);padding:6px 4px;min-width:150px;z-index:30}
+.dd .menu label{display:flex;gap:8px;padding:5px 10px;cursor:pointer;white-space:nowrap}
+.dd .menu label:hover{background:var(--accent-soft);border-radius:6px}
+.timehead{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-bottom:4px}
+.timehead b{font-size:17px}
+.months span.cellname{font-size:11.5px}
 .hint{color:var(--muted);font-size:13px;padding:8px 2px}
 .months{position:relative;height:18px;color:var(--muted);font-size:12px}
 .months span{position:absolute;transform:translateX(-50%);white-space:nowrap}
@@ -123,45 +129,23 @@ td.key{font-weight:600}
   <h1>591 六都房價地圖</h1>
   <div class="sub" id="sub"></div>
 
-  <div class="card">
-    <div class="row">
-      <div class="seg" id="views"></div>
-      <label class="sel" id="renttype" hidden>房屋型態
-        <select id="rentsel"></select>
-      </label>
-      <div class="chips" id="cities" title="可複選：點縣市加入或取消"></div>
-      <span class="sel">縣市可複選</span>
-    </div>
-    <div class="row" style="margin-top:10px">
-      <span class="sel">地圖顏色</span>
-      <div class="seg" id="metric">
-        <button type="button" data-m="unit">每坪單價</button><button type="button" data-m="total">總價</button><button type="button" data-m="growth">單價增長率</button>
-      </div>
-      <span class="sel">比較基準</span>
-      <div class="seg" id="scale">
-        <button type="button" data-s="city">各縣市內相對</button><button type="button" data-s="group">所選縣市合併相對</button><button type="button" data-s="all">六都統一</button>
-      </div>
-    </div>
+  <div class="card bar1">
+    <div class="seg" id="source"><button type="button" data-src="list">591 開價</button><button type="button" data-src="deal">實價登錄成交</button></div>
+    <div class="seg" id="views"></div>
+    <select id="variant" aria-label="房型或土地分區" hidden></select>
+    <details class="dd" id="citydd"><summary id="citysum">全部六都</summary><div class="menu" id="citymenu"></div></details>
+    <select id="dsel" aria-label="行政區"></select>
+    <label class="sel">地圖顏色 <select id="metric"><option value="unit">每坪單價</option><option value="total">總價</option><option value="growth">增長率</option></select></label>
+    <label class="sel">比較 <select id="scale"><option value="city">各縣市內相對</option><option value="group">所選縣市一起比</option><option value="all">六都同一價格色階</option></select></label>
   </div>
 
   <div class="card">
-    <div class="weeklabel"><b id="wk"></b><span class="sub" id="wkdates"></span></div>
-    <div class="weekpick">
-      <label class="sel">起始週 <select id="wfrom"></select></label>
-      <label class="sel">結束週 <select id="wto"></select></label>
-      <button type="button" data-last="1">最新一週</button>
-      <button type="button" data-last="4">近 4 週</button>
-      <button type="button" data-last="13">近 3 個月</button>
-      <button type="button" data-last="52">近 1 年</button>
-      <button type="button" data-last="0">全部</button>
-      <button type="button" data-shift="-13" title="週列往前看">‹ 更早</button>
-      <button type="button" data-shift="13" title="週列往後看">更新 ›</button>
-    </div>
-    <div class="weekbar" id="weekbar" tabindex="0" aria-label="週數選擇，左右鍵換週，Shift 加左右鍵擴大範圍">
+    <div class="timehead"><select id="year" aria-label="年份"></select><b id="wk"></b><span class="sub" id="wkdates"></span></div>
+    <div class="weekbar" id="weekbar" tabindex="0" aria-label="期間選擇，左右鍵換一格，Shift 加左右鍵擴大範圍">
       <div id="band" class="band"><span class="handle l"></span><span class="handle r"></span></div>
     </div>
     <div class="months" id="months"></div>
-    <div class="legendnote"><span class="badge full">深藍</span> 完整資料週（每縣市全部刊登） · <span class="badge capped">淺藍</span> 舊樣本週（每縣市只抓到最新 1,800 筆，不能和完整資料週直接比較） · 灰色：沒有資料或資料不完整。<b>選多週：</b>在週列上按住拖曳，或拉藍色框兩端的把手；拖藍色框中間可整段平移；單擊任一週則只看那一週。也可以用上方的下拉選單。</div>
+    <div class="legendnote" id="barhint"></div>
   </div>
 
   <div class="card mapcard">
@@ -189,16 +173,10 @@ td.key{font-weight:600}
   <div class="card">
     <div class="row" style="justify-content:space-between">
       <b id="ttitle"></b>
-      <span class="sub">點欄位標題可排序；滑鼠移到列上會在地圖標出該區</span>
-    </div>
-    <div class="tbar">
-      <div class="seg" id="views2" aria-label="資料類型"></div>
-      <label class="sel">縣市 <select id="csel"></select></label>
-      <label class="sel">行政區 <select id="dsel"></select></label>
       <span class="sub" id="tcount"></span>
     </div>
     <div class="tablewrap" style="margin-top:10px"><table id="tbl"></table></div>
-    <ul class="foot">
+    <details><summary class="sub">資料說明</summary><ul class="foot">
       <li>地圖預設用「每坪單價」中位數、並和所屬縣市的中位水準比較（黃色為該市一般水準，紅色比它貴，綠色比它便宜；縣市可複選，切到「所選縣市合併相對」會改把所選縣市的區放在一起比：黃色是合併中位數，顏色從最便宜的區拉到最貴的區，最貴的一端延伸到紫色；縣市水準是該市各區中位數依戶數加權的中位數）。不同縣市的同一個顏色不代表同樣的價格，要跨市比價請切到「六都統一」。增長率是和前一段相同週數比較，單週容易跳動，建議選多週看。中古屋為萬元/坪，租屋為每坪每月租金（元），新建案為開價區間中點（萬元/坪）。總價與月租放在資訊框和表格當參考。</li>
       <li>實價登錄是成交價，來源為內政部不動產成交案件實際資訊（政府資料開放授權條款第 1 版）。表格和資訊框的成交值取所選週所在月份往前 6 個月，超過最新資料月份時取最新的 6 個月。中古屋對應買賣，新建案對應預售屋（已排除解約），租屋對應租賃。只計住宅類建物，排除親友等特殊關係、政府標讓售、僅車位等交易，單價採官方欄位。</li>
       <li>「開價比成交」是 591 開價中位數除以成交中位數再減 1。兩邊的物件組合（屋齡、坪數、類型）和時間不同，只能當作大致的價差參考。淺藍週的 591 樣本偏向最新刊登，差距更需要保留看待。</li>
@@ -207,7 +185,9 @@ td.key{font-weight:600}
       <li>中古屋與租屋已排除車位。平均數容易受極端值影響，建議以中位數為準；區級樣本小時，單週中位數仍會有波動。新建案僅計算以「萬/坪」開價的建案，價格待定或以「萬/戶」開價者不計入中位數。</li>
       <li>租屋的房型欄位來自刊登的格局，套房與雅房多半沒有格局資料，因此房型戶數會少於總戶數。591 的資料沒有座標，因此最小的地圖單位是區；路段取自地址、社區取自刊登的社區名稱，以排行表呈現。</li>
       <li>地圖可拖曳平移，按住 Ctrl（Mac 為 ⌘）加滾輪可縮放；上方縣市按鈕會自動放大到該縣市。</li>
-    </ul>
+      <li>時間條上深藍是 591 完整資料週（每縣市全部刊登），淺藍是早期樣本週，灰色沒有資料；兩種週不能混算，多選時只採計週數較多的那一種。實價登錄以月為單位，多選時筆數是合計，中位數是各月依筆數加權的近似值。</li>
+      <li>實價登錄另有土地（依使用分區，排除公共設施保留地與道路用地）和商辦工業（依登記主要用途，2014 年起口徑一致；其中掛住宅大樓型態的也會同時算在中古屋）。法院拍賣不在實價登錄裡，目前沒有法拍資料。最新資料月份之後的成交還沒登錄齊全，不顯示。</li>
+    </ul></details>
   </div>
 </div>
 <div id="tip"></div>
@@ -239,8 +219,37 @@ const VIEWS = {
   newdev:{ds:'newdev',label:'新建案',unit:'萬元/坪',med:'med',mean:'mean',minN:3,dec:1}
 };
 const NODATA='#c3c9d1', OTHER='#eceff3';
-const state = {view:'resale', sel:null, rentType:'全部', week:null, cities:[], dist:'', sort:null, wEnd:null, metric:'unit', scale:'city'};
+const state = {source:'list', view:'resale', zone:'全部', year:null, sel:null, rentType:'全部', week:null, cities:[], dist:'', sort:null, wEnd:null, metric:'unit', scale:'city'};
 
+/* 實價登錄 plugs into the same machinery as the weekly data: its periods are months. */
+const DEAL_VIEWS={
+  resale:{ds:'d_resale',label:'中古屋',unit:'萬元/坪',med:'med',minN:5,dec:1},
+  rent:{ds:'d_rent',label:'租屋',unit:'元/坪·月',med:'med',minN:5,dec:0},
+  newdev:{ds:'d_newdev',label:'預售屋',unit:'萬元/坪',med:'med',minN:5,dec:1},
+  land:{ds:'d_land',label:'土地',unit:'萬元/坪',med:'med',minN:5,dec:2},
+  commercial:{ds:'d_commercial',label:'商辦工業',unit:'萬元/坪',med:'med',minN:5,dec:1}
+};
+const VARIANTS={rent:DATA.rentTypes,land:['全部','住宅','商業','工業','農業','非都市','其他']};
+const isDeal=()=>state.source==='deal';
+const variant=()=>state.view==='rent'?state.rentType:state.view==='land'?state.zone:'全部';
+const MONTHS=DATA.lvr?DATA.lvr.months.map((m,i)=>{const [y,mo]=m.split('-').map(Number);
+  return{w:i+1,year:y,month:mo,start:m+'-01',end:new Date(Date.UTC(y,mo,0)).toISOString().slice(0,10)}}):[];
+if(DATA.lvr)for(const k in DEAL_VIEWS){
+  DS['d_'+k]={fields:['n','med','total','area'],dates:{},modes:{},incomplete:{}};
+  MONTHS.forEach(m=>{DS['d_'+k].dates[m.w]=m.start;DS['d_'+k].modes[m.w]='full'});
+}
+/* The time axis of the current source. */
+const P=()=>isDeal()?MONTHS:DATA.weeks;
+const dealCache={};
+function dealMonths(kind,vr){
+  const ck=kind+'|'+vr;
+  if(!dealCache[ck]){
+    const out={},src=DATA.lvr.monthly[kind][vr]||{};
+    for(const key in src)for(const [i,n,unit,total,area] of src[key])(out[i+1]=out[i+1]||new Map()).set(key,{n,med:unit,total,area});
+    dealCache[ck]=out;
+  }
+  return dealCache[ck];
+}
 const feats = topojson.feature(TOPO, TOPO.objects.towns).features.filter(f=>!OFF.has(f.properties.COUNTYNAME));
 const keyOf = f => f.properties.COUNTYNAME+'|'+f.properties.TOWNNAME;
 const $ = id => document.getElementById(id);
@@ -248,16 +257,16 @@ const $ = id => document.getElementById(id);
 /* ---------- data access ---------- */
 const cache = new Map();
 function rec(ds,arr){const f=DS[ds].fields,o={};for(let i=0;i<f.length;i++)o[f[i]]=arr[i];return o}
-function weekMap(ds,w,rt){
-  rt = rt ?? state.rentType;
-  const ck=ds+'|'+(ds==='rent'?rt:'')+'|'+w;
+function weekMap(ds,w){
+  if(ds.startsWith('d_'))return dealMonths(ds.slice(2),variant())[w]||null;
+  const rt=state.rentType, ck=ds+'|'+(ds==='rent'?rt:'')+'|'+w;
   if(cache.has(ck))return cache.get(ck);
   const raw = ds==='rent' ? (DS.rent.data[rt]||{})[w] : DS[ds].data[w];
   let m=null;
   if(raw){m=new Map();for(const k in raw)m.set(k,rec(ds,raw[k]))}
   cache.set(ck,m);return m;
 }
-const V = () => VIEWS[state.view];
+const V = () => (isDeal()?DEAL_VIEWS:VIEWS)[state.view];
 const availWeeks = () => Object.keys(DS[V().ds].dates).map(Number).sort((a,b)=>a-b);
 const isAvail = w => DS[V().ds].dates[w]!==undefined;
 function prevMap(w){
@@ -286,12 +295,12 @@ function combine(list,fields){
   if(list.length===1)return list[0];
   const o={};
   for(const f of fields){
-    if(COUNT_F.has(f)){o[f]=r2(list.reduce((a,r)=>a+(r[f]||0),0)/list.length);continue}
+    if(COUNT_F.has(f)){const total=list.reduce((a,r)=>a+(r[f]||0),0);o[f]=isDeal()?total:r2(total/list.length);continue}
     let sw=0,sv=0;
     for(const r of list)if(r[f]!=null&&r.n>0){sw+=r.n;sv+=r[f]*r.n}
     o[f]=sw?r2(sv/sw):null;
   }
-  o.nmax=Math.max(...list.map(r=>r.n||0));
+  if(!isDeal())o.nmax=Math.max(...list.map(r=>r.n||0));
   return o;
 }
 const sz=o=>o.nmax??o.n;
@@ -299,7 +308,7 @@ const mapsCache=new Map();
 function mapForWeeks(ws){
   const v=V();
   if(ws.length===1)return weekMap(v.ds,ws[0]);
-  const ck=v.ds+'|'+(v.ds==='rent'?state.rentType:'')+'|'+ws.join(',');
+  const ck=v.ds+'|'+variant()+'|'+ws.join(',');
   if(mapsCache.has(ck))return mapsCache.get(ck);
   const maps=ws.map(w=>weekMap(v.ds,w)).filter(Boolean), keys=new Set();
   maps.forEach(m=>m.forEach((_,k)=>keys.add(k)));
@@ -316,18 +325,24 @@ function prevMapR(){
   return mapForWeeks(pw);
 }
 function weekLabel(ws){
-  const f=ws[0],l=ws[ws.length-1];
-  const a=DATA.weeks[f-1], b=DATA.weeks[l-1];
+  const a=P()[ws[0]-1], b=P()[ws[ws.length-1]-1];
+  if(isDeal()){
+    if(ws.length===1)return `${a.year} 年 ${a.month} 月`;
+    return a.year===b.year?`${a.year} 年 ${a.month}–${b.month} 月`:`${a.year}/${a.month} – ${b.year}/${b.month}`;
+  }
   if(ws.length===1)return `${a.year} 第 ${a.week} 週`;
   return (a.year===b.year?`${a.year} 第 ${a.week}–${b.week} 週`:`${a.year} 第 ${a.week} 週 – ${b.year} 第 ${b.week} 週`)+`（${ws.length} 週）`;
 }
 /* ---------- map metric and colour scale ---------- */
-const TOTAL={resale:{f:'medTotal',label:'總價中位數',unit:'萬元',dec:0},rent:{f:'med',label:'月租中位數',unit:'元/月',dec:0}};
+const TOTAL={resale:{f:'medTotal',label:'總價中位數',unit:'萬元',dec:0},rent:{f:'med',label:'月租中位數',unit:'元/月',dec:0},
+  d_rent:{f:'total',label:'月租中位數',unit:'元/月',dec:0}};
+for(const k of ['d_resale','d_newdev','d_land','d_commercial'])TOTAL[k]={f:'total',label:'總價中位數',unit:'萬元',dec:0};
+const isRent=()=>state.view==='rent';
 function metricInfo(){
   const v=V();
   if(state.metric==='total'&&TOTAL[v.ds])return TOTAL[v.ds];
-  if(state.metric==='growth')return{label:v.ds==='rent'?'每坪租金增長率':'單價增長率',unit:'較前期',growth:true};
-  return{f:v.med,label:v.ds==='rent'?'每坪租金中位數':'單價中位數',unit:v.unit,dec:v.dec};
+  if(state.metric==='growth')return{label:isRent()?'每坪租金增長率':'單價增長率',unit:'較前期',growth:true};
+  return{f:v.med,label:isRent()?'每坪租金中位數':'單價中位數',unit:v.unit,dec:v.dec};
 }
 function weightedMedian(list){ // [value, weight]
   list.sort((a,b)=>a[0]-b[0]);
@@ -354,7 +369,7 @@ function groupBase(cur,field){
 const baseFor=(cur,field)=>state.scale==='group'?groupBase(cur,field):cityBase(cur,field);
 const domCache={};
 function domain(){
-  const v=V(), m=metricInfo(), ck=state.view+'|'+state.rentType+'|'+m.f;
+  const v=V(), m=metricInfo(), ck=v.ds+'|'+variant()+'|'+m.f;
   if(domCache[ck])return domCache[ck];
   const vals=[];
   for(const w of availWeeks()){const mp=weekMap(v.ds,w);if(mp)mp.forEach(o=>{if(o.n>=v.minN&&o[m.f]!=null)vals.push(o[m.f])})}
@@ -400,19 +415,15 @@ function colorer(cur){
 }
 function syncMetricUI(){
   if(state.metric==='total'&&!TOTAL[V().ds])state.metric='unit';
-  document.querySelectorAll('#metric button').forEach(b=>{
-    b.classList.toggle('on',b.dataset.m===state.metric);
-    b.disabled=b.dataset.m==='total'&&!TOTAL[V().ds];
-    if(b.dataset.m==='total')b.textContent=V().ds==='rent'?'月租':'總價';
-    if(b.dataset.m==='unit')b.textContent=V().ds==='rent'?'每坪租金':'每坪單價';
-  });
-  document.querySelectorAll('#scale button').forEach(b=>{
-    b.classList.toggle('on',state.metric!=='growth'&&b.dataset.s===state.scale);
-    b.disabled=state.metric==='growth';
-  });
+  const m=$('metric');
+  m.options[0].textContent=isRent()?'每坪租金':'每坪單價';
+  m.options[1].textContent=isRent()?'月租':'總價';
+  m.options[1].disabled=!TOTAL[V().ds];
+  m.value=state.metric;
+  $('scale').value=state.scale;$('scale').disabled=state.metric==='growth';
 }
-$('metric').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.disabled){state.metric=b.dataset.m;render()}});
-$('scale').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.disabled){state.scale=b.dataset.s;render()}});
+$('metric').addEventListener('change',e=>{state.metric=e.target.value;render()});
+$('scale').addEventListener('change',e=>{state.scale=e.target.value;render()});
 
 /* ---------- 實價登錄 (actual transaction prices) ---------- */
 const LVR=DATA.lvr;
@@ -425,12 +436,13 @@ function lvrWindow(){
   const m=[...months].reverse().find(x=>x<=want)||months[0];
   const [y,mo]=m.split('-').map(Number), d=new Date(Date.UTC(y,mo-LVR.windowMonths,1));
   const ds=V().ds, block=LVR.windows[m][ds];
+  if(!block)return null;
   return{data:ds==='rent'?block[state.rentType]||{}:block, range:`${ym(d.toISOString().slice(0,7))}–${ym(m)}`};
 }
 function deal(win,key){const r=win&&win.data[key];return r?{n:r[0],unit:r[1],total:r[2]}:null}
 const gapOf=(o,d)=>o&&d&&d.n>=5&&d.unit&&o[V().med]!=null&&sz(o)>=V().minN?o[V().med]/d.unit-1:null;
 function histSeries(){
-  const H=LVR.history[V().ds], out=[];
+  const H=LVR.history[state.view], out=[];
   const add=(key,name,color)=>{const e=H[key];if(e)out.push({name,color,v:e.unit.map((u,i)=>e.n[i]>=5?u:null)})};
   if(state.sel){const [c,d]=state.sel.split('|');add(state.sel,c+' '+d,'#191919');add(c+'|',c+' 全市',CITY_COLOR[c])}
   else (state.cities.length?state.cities:SIX).forEach(c=>add(c+'|',c,CITY_COLOR[c]));
@@ -439,13 +451,13 @@ function histSeries(){
 let histKey='';
 function renderHistory(force){
   if(!LVR){$('histcard').hidden=true;return}
-  const v=V(), key=[v.ds,state.sel,state.cities.join(),$('histwrap').clientWidth].join('|');
+  const v=V(), key=[state.view,state.sel,state.cities.join(),$('histwrap').clientWidth].join('|');
   if(!force&&key===histKey)return;
   histKey=key;
   const series=histSeries(), Q=LVR.quarters, W_=$('histwrap').clientWidth, H_=300, M={l:48,r:12,t:10,b:24};
-  const what=v.ds==='rent'?'每坪月租（元）':'單價（萬元/坪）';
-  $('htitle').textContent=`歷年成交${what}中位數 · ${v.ds==='resale'?'中古屋（買賣）':v.ds==='newdev'?'預售屋':'租賃'}`;
-  $('hsub').textContent=`內政部實價登錄，每季一點，${Q[0]} 到 ${Q[Q.length-1]}。最後一季還在登錄中，筆數偏少。點地圖上的區可以看該區走勢。${v.ds==='rent'?'這張圖不分房型。':''}`;
+  const what=isRent()?'每坪月租（元）':'單價（萬元/坪）';
+  $('htitle').textContent=`歷年成交${what}中位數 · ${DEAL_VIEWS[state.view].label}`;
+  $('hsub').textContent=`實價登錄，每季一點。點地圖上的區可以看該區走勢。`;
   $('hlegend').innerHTML=series.map(x=>`<span><i style="background:${x.color}"></i>${x.name}</span>`).join('');
   const all=series.flatMap(x=>x.v).filter(x=>x!=null), svg_=d3.select('#hist').attr('viewBox',`0 0 ${W_} ${H_}`).attr('height',H_);
   svg_.selectAll('*').remove();
@@ -460,7 +472,7 @@ function renderHistory(force){
   const line=d3.line().defined(d=>d!=null).x((_,i)=>x(Q[i])).y(d=>y(d));
   series.forEach(se=>svg_.append('path').attr('d',line(se.v)).attr('fill','none').attr('stroke',se.color).attr('stroke-width',2));
   const cross=svg_.append('line').attr('y1',M.t).attr('y2',H_-M.b).attr('stroke','#8a93a3').style('display','none');
-  const dec=v.ds==='rent'?0:1, fmt=u=>u==null?'–':u.toLocaleString('zh-TW',{maximumFractionDigits:dec,minimumFractionDigits:dec});
+  const dec=DEAL_VIEWS[state.view].dec, fmt=u=>u==null?'–':u.toLocaleString('zh-TW',{maximumFractionDigits:dec,minimumFractionDigits:dec});
   svg_.append('rect').attr('x',M.l).attr('y',0).attr('width',Math.max(0,W_-M.l-M.r)).attr('height',H_).attr('fill','transparent')
     .on('pointermove',e=>{
       const i=Math.max(0,Math.min(Q.length-1,Math.round((d3.pointer(e)[0]-M.l)/x.step()))), px=x(Q[i]);
@@ -477,7 +489,7 @@ function renderHistory(force){
 }
 
 /* ---------- formatting ---------- */
-const nf=(v,d=0)=>{if(v==null)return '–';if(isRange())d=2;return v.toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d})};
+const nf=(v,d=0)=>{if(v==null)return '–';if(isRange()&&!(isDeal()&&d===0))d=2;return v.toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d})};
 const md=s=>{const d=new Date(s+'T00:00:00');return (d.getMonth()+1)+'/'+String(d.getDate()).padStart(2,'0')};
 const pct=v=>v==null?'–':(v>0?'+':'')+(v*100).toFixed(1)+'%';
 const pctCls=v=>v==null||Math.abs(v)<0.0005?'':(v>0?'up':'down');
@@ -524,14 +536,14 @@ function render(){
   });
   // fade the cities that are not selected so their colours don't compete
   towns.classed('dim',f=>SIXSET.has(f.properties.COUNTYNAME)&&!picked(f.properties.COUNTYNAME));
-  renderLegend(cur); renderSummary(cur,inc); renderTable(cur); renderDrill(); renderHistory();
-  const wl=DATA.weeks[ws[ws.length-1]-1], w0=DATA.weeks[w-1], mode=curMode();
-  const cut=state.wEnd!=null&&availWeeks().some(x=>x>=state.week&&x<=state.wEnd&&!ws.includes(x))?'（區間含舊樣本週與完整資料週，兩者不能混算，只採計週數較多的那一種）':'';
-  $('wk').innerHTML=`${weekLabel(ws)} <span class="badge ${mode}">${mode==='full'?'完整資料':'舊樣本週'}</span>`;
-  $('wkdates').textContent=ws.length===1?`${md(w0.start)} – ${md(w0.end)} · 資料日期 ${md(DS[v.ds].dates[w])}`:
-    `${md(w0.start)} – ${md(wl.end)} · 多週合併：中位數與平均為各週依戶數加權平均，戶數為每週平均${cut}`;
+  renderLegend(cur); renderSummary(cur,inc); renderTable(cur); $('drillcard').hidden=isDeal(); renderDrill(); renderHistory();
+  const wl=P()[ws[ws.length-1]-1], w0=P()[w-1], mode=curMode();
+  const cut=state.wEnd!=null&&availWeeks().some(x=>x>=state.week&&x<=state.wEnd&&!ws.includes(x))?' · 只採計同一種資料的週':'';
+  $('wk').innerHTML=weekLabel(ws)+(isDeal()?'':` <span class="badge ${mode}">${mode==='full'?'完整資料':'舊樣本週'}</span>`);
+  $('wkdates').textContent=isDeal()?(ws.length>1?`${ws.length} 個月合計`:''):
+    ws.length===1?`${md(w0.start)} – ${md(w0.end)}`:`${md(w0.start)} – ${md(wl.end)} · 加權平均${cut}`;
   updateBand();
-  $('ttitle').textContent=`${weekLabel(ws)}明細 · ${v.label}${v.ds==='rent'&&state.rentType!=='全部'?'（'+state.rentType+'）':''}${state.cities.length?' · '+state.cities.join('、'):''}${state.dist?' '+state.dist:''}`;
+  $('ttitle').textContent=`${weekLabel(ws)}明細 · ${isDeal()?'成交':'開價'} · ${v.label}${variant()!=='全部'?'（'+variant()+'）':''}${state.cities.length?' · '+state.cities.join('、'):''}${state.dist?' '+state.dist:''}`;
 }
 function renderLegend(cur){
   const v=V(), m=metricInfo();
@@ -567,7 +579,8 @@ function renderLegend(cur){
 function renderSummary(cur,inc){
   const v=V(); let n=0,d=0;
   cur.forEach((o,k)=>{if(!picked(k.split('|')[0]))return;n+=v.ds==='newdev'?o.nAll:o.n;if(sz(o)>=v.minN)d++});
-  $('summary').innerHTML=`<b>${isRange()?'區間概況':'本週概況'}</b><div>有上色的區：${d} 個</div><div>${v.ds==='newdev'?'建案':'物件'}數${isRange()?'（每週平均）':''}：${nf(n)}</div>`+
+  const what=isDeal()?'成交筆數':(v.ds==='newdev'?'建案數':'物件數')+(isRange()?'（每週平均）':'');
+  $('summary').innerHTML=`<b>${isDeal()?'成交':'開價'}概況</b><div>有上色的區：${d} 個</div><div>${what}：${isDeal()?n.toLocaleString('zh-TW'):nf(n)}</div>`+
     (curMode()==='capped'?`<div class="warn">這週只有各縣市最新 1,800 筆樣本</div>`:'')+
     (inc.length?`<div class="warn">資料不完整：${inc.join('、')}</div>`:'');
 }
@@ -575,6 +588,13 @@ function renderSummary(cur,inc){
 /* ---------- table ---------- */
 function cols(){
   const v=V();
+  if(isDeal()){
+    const rent=isRent();
+    return [{k:'city',t:'縣市',l:1,g:'',str:1},{k:'dist',t:'行政區',l:1,str:1},{k:'n',t:'成交筆數',g:'實價登錄成交'},
+      {k:'med',t:rent?'每坪租金中位數（元）':'單價中位數（萬/坪）',d:v.dec},{k:'chg',t:'較前期',pct:1},
+      {k:'total',t:rent?'月租中位數（元）':'總價中位數（萬）',d:0},{k:'area',t:'中位坪數',d:1},
+      ...(askMap()?.size?[{k:'ask',t:'591 開價中位數',g:'591 對照',d:v.dec},{k:'gap',t:'開價比成交',pct:1}]:[])];
+  }
   const room=[{k:'r11',t:'1房1廳',g:'房型（戶）'},{k:'r1',t:'1房'},{k:'r2',t:'2房'},{k:'r3',t:'3房'},{k:'r4',t:'4房'},{k:'r5',t:'5房+'}];
   const base=[{k:'city',t:'縣市',l:1,g:'',str:1},{k:'dist',t:'行政區',l:1,str:1}];
   if(v.ds==='resale')return [...base,{k:'n',t:'戶數',g:'價格'},
@@ -592,10 +612,21 @@ function cols(){
     {k:'r1',t:'提供1房',g:'房型（提供該房型的建案數）'},{k:'r2',t:'2房'},{k:'r3',t:'3房'},{k:'r4',t:'4房'},{k:'r5',t:'5房+'}];
 }
 let rowsCache=[];
+/* 591 asking medians for the weeks that fall inside the selected months (same category only). */
+function askMap(){
+  const lv=VIEWS[state.view]; if(!lv)return null;
+  const ws=rangeWeeks(), from=P()[ws[0]-1].start, to=P()[ws[ws.length-1]-1].end, D=DS[lv.ds];
+  let weeks=Object.keys(D.dates).map(Number).filter(w=>D.dates[w]>=from&&D.dates[w]<=to);
+  const full=weeks.filter(w=>D.modes[w]==='full'); if(full.length)weeks=full;
+  const sum=new Map();
+  for(const w of weeks){const m=weekMap(lv.ds,w);if(m)m.forEach((o,k)=>{if(o.n>=lv.minN&&o[lv.med]!=null){const x=sum.get(k)||[0,0];x[0]+=o[lv.med]*o.n;x[1]+=o.n;sum.set(k,x)}})}
+  const out=new Map();sum.forEach(([v,n],k)=>out.set(k,{unit:r2(v/n)}));
+  return out;
+}
 function renderTable(cur){
   const v=V(), prev=prevMapR(), C=cols(), base=baseFor(cur,v.med);
   const at=C.findIndex(c=>c.k==='chg'); C.splice(at+1,0,{k:'rel',t:state.scale==='group'?'相對所選中位':'相對縣市中位',pct:1});
-  const win=lvrWindow();
+  const win=isDeal()?null:lvrWindow(), ask=isDeal()?askMap():null;
   if(win){
     const sale=v.ds!=='rent', first=C.findIndex((c,i)=>c.g&&c.g!=='價格'&&i>2);
     C.splice(first,0,{k:'dn',t:'成交筆數',g:`實價登錄成交（${win.range}）`},{k:'dUnit',t:sale?'成交單價中位數（萬/坪）':'成交每坪租金中位數（元）',d:sale?1:0},
@@ -606,6 +637,11 @@ function renderTable(cur){
     const [city,dist]=k.split('|'); if(!picked(city))return; if(state.dist&&dist!==state.dist)return;
     const p=prev&&prev.get(k); const chg=(p&&p[v.med]&&o[v.med]!=null&&sz(p)>=v.minN&&sz(o)>=v.minN)?o[v.med]/p[v.med]-1:null;
     const rel=base[city]&&o[v.med]!=null&&sz(o)>=v.minN?o[v.med]/base[city]-1:null;
+    if(isDeal()){
+      const a=ask&&ask.get(k), av=a&&a.unit;
+      rows.push({...o,city,dist,chg,rel,key:k,ask:av??null,gap:av&&o.med&&o.n>=5?av/o.med-1:null});
+      return;
+    }
     const d=deal(win,k);
     rows.push({...o,city,dist,chg,rel,key:k,dn:d?d.n:null,dUnit:d&&d.n>=5?d.unit:null,dTotal:d&&d.n>=5?d.total:null,gap:gapOf(o,d)});
   });
@@ -631,7 +667,7 @@ function renderTable(cur){
       return `<td class="${cls}">${nf(val,c.d||0)}</td>`;
     }).join('')+'</tr>';
   }
-  if(!rows.length)h+=`<tr><td colspan="${C.length}" class="l">這一週沒有資料</td></tr>`;
+  if(!rows.length)h+=`<tr><td colspan="${C.length}" class="l">這段期間沒有資料</td></tr>`;
   $('tbl').innerHTML=h+'</tbody>';
 }
 $('tbl').addEventListener('click',e=>{
@@ -652,10 +688,10 @@ const tip=$('tip');
 function tipHtml(f){
   const v=V(),k=keyOf(f),ws=rangeWeeks(),w=ws[0],cur=curMap(),o=cur&&cur.get(k);
   const city=f.properties.COUNTYNAME,dist=f.properties.TOWNNAME;
-  const head=`<h4>${city} ${dist}</h4><div class="meta">${weekLabel(ws)}${ws.length===1?' · '+md(DS[v.ds].dates[w]):' · 多週加權'}</div>`;
+  const head=`<h4>${city} ${dist}</h4><div class="meta">${weekLabel(ws)} · ${isDeal()?'成交':'開價'}</div>`;
   if(!o){
     const inc=ws.some(x=>(DS[v.ds].incomplete[x]||[]).includes(city));
-    return head+`<div>${inc?'這個縣市本週抓取不完整，沒有計算。':'本週沒有這個區的資料。'}</div>`;
+    return head+`<div>${inc?'這個縣市抓取不完整，沒有計算。':'這段期間沒有這個區的資料。'}</div>`;
   }
   const prev=prevMapR(), p=prev&&prev.get(k);
   const chg=(p&&p[v.med]&&o[v.med]!=null&&sz(p)>=v.minN&&sz(o)>=v.minN)?o[v.med]/p[v.med]-1:null;
@@ -663,6 +699,13 @@ function tipHtml(f){
   const cb=baseFor(cur,v.med)[city];
   const relLine=cb&&o[v.med]!=null&&sz(o)>=v.minN?`<div>比${state.scale==='group'?'所選縣市':city}中位水準（${nf(cb,v.dec)} ${v.unit}）<span class="${pctCls(o[v.med]/cb-1)}">${pct(o[v.med]/cb-1)}</span></div>`:'';
   const kv=(a)=>'<div class="kv">'+a.map(([x,y])=>`<div>${x}</div><div>${y}</div>`).join('')+'</div>';
+  if(isDeal()){
+    const a=askMap(), av=a&&a.get(k)&&a.get(k).unit;
+    return head+`<div class="big">${o.med==null?'–':nf(o.med,v.dec)} <small>${v.unit} 中位數</small></div>
+    <div>${o.n.toLocaleString('zh-TW')} 筆 · <span class="${pctCls(chg)}">較前期 ${pct(chg)}</span></div>`+
+    kv([[isRent()?'月租中位（元）':'總價中位（萬）',o.total==null?'–':nf(o.total)],['中位坪數',o.area==null?'–':nf(o.area,1)]])+relLine+
+    (av&&o.med&&o.n>=5?`<div>591 開價 ${nf(av,v.dec)} <span class="${pctCls(av/o.med-1)}">${pct(av/o.med-1)}</span></div>`:'')+low;
+  }
   let body='';
   if(v.ds==='resale'){
     body=`<div class="big">${nf(o[v.med],v.dec)} <small>${v.unit} 中位數${isRange()?'（各週中位數加權平均）':''}</small></div>
@@ -737,6 +780,7 @@ function renderDrill(){
   const v=V(), el=$('drill');
   towns.classed('sel',f=>keyOf(f)===state.sel);
   renderHistory();
+  if(isDeal())return;
   if(!state.sel){$('dtitle').textContent='路段與社區';el.innerHTML='<div class="hint">點地圖上的區（或下方表格的列），這裡會列出該區各路段與社區的單價排行。</div>';return}
   const [city,dist]=state.sel.split('|');
   $('dtitle').textContent=`${city} ${dist} · 路段與社區單價排行`;
@@ -752,7 +796,7 @@ function renderDrill(){
   <div><h5>社區（${comms.filter(r=>sz(r)>=10).length} 個達 10 筆）</h5>${subTable(comms,dm,low)}</div></div>`;
 }
 $('lowsample').addEventListener('change',renderDrill);
-towns.filter(f=>SIXSET.has(f.properties.COUNTYNAME)).on('click',(e,f)=>{state.sel=keyOf(f);renderDrill();$('drillcard').scrollIntoView({behavior:'smooth',block:'nearest'})});
+towns.filter(f=>SIXSET.has(f.properties.COUNTYNAME)).on('click',(e,f)=>{state.sel=keyOf(f);renderDrill();$(isDeal()?'histcard':'drillcard').scrollIntoView({behavior:'smooth',block:'nearest'})});
 $('tbl').addEventListener('click',e=>{
   const tr=e.target.closest('tbody tr[data-key]');if(!tr||e.target.closest('th'))return;
   state.sel=tr.dataset.key;renderDrill();
@@ -760,32 +804,37 @@ $('tbl').addEventListener('click',e=>{
 
 /* ---------- controls ---------- */
 function buildViews(){
-  const html=Object.entries(VIEWS).map(([k,v])=>`<button data-v="${k}">${v.label}</button>`).join('');
-  const onView=e=>{
-    const b=e.target.closest('button');if(!b)return;
-    state.view=b.dataset.v;state.sort=null;
-    document.querySelectorAll('#views button,#views2 button').forEach(x=>x.classList.toggle('on',x.dataset.v===state.view));
-    $('renttype').hidden=V().ds!=='rent';
-    state.wEnd=null;snapWeek(state.week,0);buildWeekbar();fitView();render();
-  };
-  for(const id of ['views','views2']){
-    $(id).innerHTML=html;$(id).onclick=onView;
-    $(id).querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.v===state.view));
-  }
-  $('rentsel').innerHTML=DATA.rentTypes.map(t=>`<option>${t}</option>`).join('');
-  $('rentsel').onchange=e=>{state.rentType=e.target.value;snapWeek(state.week,0);render()};
+  const views=isDeal()?DEAL_VIEWS:VIEWS;
+  if(!views[state.view])state.view='resale';
+  $('views').innerHTML=Object.entries(views).map(([k,v])=>`<button type="button" data-v="${k}" class="${k===state.view?'on':''}">${v.label}</button>`).join('');
+  document.querySelectorAll('#source button').forEach(b=>b.classList.toggle('on',b.dataset.src===state.source));
+  const vs=VARIANTS[state.view];
+  $('variant').hidden=!vs;
+  if(vs){$('variant').innerHTML=vs.map(t=>`<option value="${t}">${t==='全部'?(state.view==='rent'?'全部房型':'全部分區'):t}</option>`).join('');$('variant').value=variant()}
 }
+/* Change source or category, keeping the chosen period whenever the time axis stays the same. */
+function switchTo(source,view){
+  const moved=source!==state.source;
+  state.source=source;state.view=view;state.sort=null;
+  buildViews();
+  if(moved){defaultPeriod()}else{snapWeek(state.week,0);if(state.wEnd!=null&&!isAvail(state.wEnd))state.wEnd=null;fitView()}
+  buildWeekbar();render();
+}
+$('views').addEventListener('click',e=>{const b=e.target.closest('button');if(b)switchTo(state.source,b.dataset.v)});
+$('source').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.dataset.src===state.source)return;
+  if(b.dataset.src==='deal'&&!DATA.lvr)return;
+  switchTo(b.dataset.src,state.view)});
+$('variant').addEventListener('change',e=>{state[state.view==='rent'?'rentType':'zone']=e.target.value;snapWeek(state.week,0);render()});
 const DISTS={};
 feats.forEach(f=>{const c=f.properties.COUNTYNAME;if(SIXSET.has(c))(DISTS[c]=DISTS[c]||[]).push(f.properties.TOWNNAME)});
 Object.values(DISTS).forEach(a=>a.sort((x,y)=>x.localeCompare(y,'zh-TW')));
 function syncCityUI(){
   const n=state.cities.length, one=n===1?state.cities[0]:null;
-  document.querySelectorAll('#cities button').forEach(x=>x.classList.toggle('on',x.dataset.c==='全部'?!n:state.cities.includes(x.dataset.c)));
-  $('csel').querySelector('option[value="multi"]').hidden=n<2;
-  $('csel').value=n>1?'multi':(one||'全部');
+  $('citysum').textContent=!n?'全部六都':n<=2?state.cities.join('、'):`已選 ${n} 個縣市`;
+  document.querySelectorAll('#citymenu input').forEach(x=>x.checked=x.value==='全部'?!n:state.cities.includes(x.value));
   const ds=DISTS[one]||[];
   $('dsel').disabled=!ds.length;
-  $('dsel').innerHTML='<option value="">全部行政區</option>'+ds.map(d=>`<option>${d}</option>`).join('');
+  $('dsel').innerHTML=`<option value="">${ds.length?'全部行政區':'行政區（先選一個縣市）'}</option>`+ds.map(d=>`<option>${d}</option>`).join('');
   $('dsel').value=state.dist||'';
 }
 function setCities(list){
@@ -797,14 +846,12 @@ function setDist(d){
   syncCityUI();render();
 }
 function buildCities(){
-  $('cities').innerHTML=['全部',...SIX].map(c=>`<button data-c="${c}">${c==='全部'?'全部六都':c}</button>`).join('');
-  $('cities').onclick=e=>{
-    const b=e.target.closest('button');if(!b)return;
-    const c=b.dataset.c;
-    setCities(c==='全部'?[]:state.cities.includes(c)?state.cities.filter(x=>x!==c):[...state.cities,c]);
+  $('citymenu').innerHTML=['全部',...SIX].map(c=>`<label><input type="checkbox" value="${c}">${c==='全部'?'全部六都':c}</label>`).join('');
+  $('citymenu').onchange=e=>{
+    const c=e.target.value;
+    setCities(c==='全部'?[]:e.target.checked?[...state.cities,c]:state.cities.filter(x=>x!==c));
   };
-  $('csel').innerHTML=['全部',...SIX].map(c=>`<option value="${c}">${c==='全部'?'全部縣市':c}</option>`).join('')+'<option value="multi" hidden>多個縣市</option>';
-  $('csel').onchange=e=>{if(e.target.value!=='multi')setCities(e.target.value==='全部'?[]:[e.target.value])};
+  document.addEventListener('click',e=>{if(!e.target.closest('#citydd'))$('citydd').open=false});
   $('dsel').onchange=e=>setDist(e.target.value);
   syncCityUI();
 }
@@ -817,83 +864,83 @@ function snapWeek(target,dir){
   if(c==null)c=a.reduce((m,x)=>Math.abs(x-target)<Math.abs(m-target)?x:m,a[0]);
   state.week=c;
 }
-/* The bar shows SPAN weeks starting at week v0: one year normally, more when the selection is longer. */
-const TOTAL_W=DATA.weeks.length, view={v0:Math.max(1,TOTAL_W-52),span:53};
-function cellLeft(w){return `calc(var(--pad) + ${(w-view.v0)/(view.span-1)} * (100% - 2 * var(--pad)))`}
-const clampStart=v=>Math.max(1,Math.min(TOTAL_W-view.span+1,v));
-/* Keep the selection visible; rebuild the bar only when the window actually moves. */
+/* The bar shows one year of periods (ISO weeks for 591, months for 實價登錄),
+   or the most recent twelve months when more than one year has data. */
+const view={v0:1,span:53};
+const years=()=>[...new Set(availWeeks().map(w=>P()[w-1].year))];
+function cellLeft(w){return `calc(var(--pad) + ${(w-view.v0+0.5)/view.span} * (100% - 2 * var(--pad)))`}
 function fitView(){
-  const s=state.week,e=selEnd(),span=Math.max(53,e-s+1),before=view.v0+'|'+view.span;
-  view.span=span;
-  let v0=view.v0;
-  if(e>v0+span-1)v0=e-span+1;
-  if(s<v0)v0=s;
-  view.v0=clampStart(v0);
-  if(before!==view.v0+'|'+view.span)buildWeekbar();
+  if(state.year==='recent'){
+    view.span=isDeal()?12:53;
+    view.v0=Math.max(1,P().length-view.span+1);
+  }else{
+    const inYear=P().filter(x=>x.year===state.year);
+    view.v0=inYear[0].w;view.span=inYear.length;
+  }
+}
+const inView=w=>w>=view.v0&&w<view.v0+view.span;
+/* Latest complete week for listings; the latest year of months for transactions. */
+function selectLatest(){
+  const a=availWeeks().filter(inView); if(!a.length)return;
+  if(isDeal()){state.week=a[0];state.wEnd=a.length>1?a[a.length-1]:null;return}
+  const done=a.filter(w=>!(DS[V().ds].incomplete[w]||[]).length);
+  state.week=done.length?done[done.length-1]:a[a.length-1];state.wEnd=null;
+}
+function defaultPeriod(){
+  const y=years();
+  state.year=isDeal()&&y.length>1?'recent':y[y.length-1];
+  fitView();selectLatest();
 }
 function buildWeekbar(){
+  const y=years();
+  $('year').innerHTML=(y.length>1?'<option value="recent">最近 12 個月</option>':'')+[...y].reverse().map(x=>`<option value="${x}">${x} 年</option>`).join('');
+  $('year').value=state.year;
+  $('barhint').textContent=`按住拖曳可選${isDeal()?'多個月':'多週'}，點一下只看${isDeal()?'該月':'該週'}。`;
   const bar=$('weekbar');bar.querySelectorAll('.cell').forEach(c=>c.remove());
-  const step=`calc((100% - 2 * var(--pad)) / ${view.span-1} - ${view.span>80?1:2}px)`;
-  const shown=DATA.weeks.slice(view.v0-1,view.v0-1+view.span);
+  const step=`calc((100% - 2 * var(--pad)) / ${view.span} - ${view.span<20?6:2}px)`;
+  const shown=P().slice(view.v0-1,view.v0-1+view.span);
   shown.forEach(wk=>{
     const d=document.createElement('div');
     d.className='cell'+(isAvail(wk.w)?' ok '+DS[V().ds].modes[wk.w]:'');
     d.style.left=cellLeft(wk.w);d.style.width=step;
-    d.title=`${wk.year} 第 ${wk.week} 週（${md(wk.start)}–${md(wk.end)}）${isAvail(wk.w)?'':' · 無資料或資料不完整'}`;
+    d.title=isDeal()?`${wk.year} 年 ${wk.month} 月`:`${wk.year} 第 ${wk.week} 週（${md(wk.start)}–${md(wk.end)}）${isAvail(wk.w)?'':' · 無資料或資料不完整'}`;
     bar.insertBefore(d,$('band'));
   });
   const mo=$('months');mo.innerHTML='';
-  const every=view.span>160?6:view.span>80?3:1;
   shown.forEach(wk=>{
-    const end=new Date(wk.end+'T00:00:00Z');
-    if(end.getUTCDate()>7)return; // only the week that contains the 1st of a month
-    const m=end.getUTCMonth()+1;
-    if((m-1)%every)return;
-    const s=document.createElement('span');s.textContent=m===1?`${end.getUTCFullYear()}年`:m+'月';
+    let m=wk.month;
+    if(!isDeal()){const end=new Date(wk.end+'T00:00:00Z');if(end.getUTCDate()>7)return;m=end.getUTCMonth()+1}
+    const s=document.createElement('span');s.textContent=state.year==='recent'&&m===1?`${wk.year+(isDeal()?0:1)}年`:m+'月';
     s.style.left=cellLeft(wk.w).replace(/var\(--pad\)/g,'22px');mo.appendChild(s);
   });
-  document.querySelectorAll('.weekpick [data-shift]').forEach(x=>x.disabled=+x.dataset.shift<0?view.v0<=1:view.v0+view.span>TOTAL_W);
 }
+$('year').addEventListener('change',e=>{
+  state.year=e.target.value==='recent'?'recent':+e.target.value;
+  fitView();selectLatest();buildWeekbar();render();
+});
 const selEnd=()=>state.wEnd??state.week;
-let dragging=false;
-function nearestAvail(w){const a=availWeeks();return a.reduce((m,x)=>Math.abs(x-w)<Math.abs(m-w)?x:m,a[0])}
+function nearestAvail(w){const inside=availWeeks().filter(inView), a=inside.length?inside:availWeeks();return a.reduce((m,x)=>Math.abs(x-w)<Math.abs(m-w)?x:m,a[0])}
 /* Select every week with data between a and b (either order). */
 function setRange(a,b){
-  const lo=Math.min(a,b),hi=Math.max(a,b), in_=availWeeks().filter(x=>x>=lo&&x<=hi);
+  const lo=Math.min(a,b),hi=Math.max(a,b), in_=availWeeks().filter(inView).filter(x=>x>=lo&&x<=hi);
   const s=in_.length?in_[0]:nearestAvail(a), e=in_.length?in_[in_.length-1]:s;
   if(s===state.week&&e===selEnd())return;
-  state.week=s;state.wEnd=e>s?e:null;
-  if(!dragging)fitView();
-  render();
+  state.week=s;state.wEnd=e>s?e:null;render();
 }
 function updateBand(){
   const b=$('band'),s=state.week,e=selEnd();
-  // hide the part of the selection that has been scrolled out of the window
   const from=Math.max(s,view.v0),to=Math.min(e,view.v0+view.span-1);
   b.style.display=from>to?'none':'';
-  b.style.left=`calc(${cellLeft(from)} - 8px)`;
-  b.style.width=`calc(${(to-from)/(view.span-1)} * (100% - 2 * var(--pad)) + 16px)`;
-  const a=availWeeks(), opt=w=>{const k=DATA.weeks[w-1];return `<option value="${w}">${k.year} 第 ${k.week} 週（${md(k.start)}）</option>`};
-  $('wfrom').innerHTML=a.map(opt).join(''); $('wto').innerHTML=a.map(opt).join('');
-  $('wfrom').value=s; $('wto').value=e;
+  b.style.left=`calc(var(--pad) + ${(from-view.v0)/view.span} * (100% - 2 * var(--pad)))`;
+  b.style.width=`calc(${(to-from+1)/view.span} * (100% - 2 * var(--pad)))`;
 }
-$('wfrom').addEventListener('change',e=>{const w=+e.target.value;setRange(w,Math.max(w,selEnd()))});
-$('wto').addEventListener('change',e=>{const w=+e.target.value;setRange(Math.min(w,state.week),w)});
-document.querySelector('.weekpick').addEventListener('click',e=>{
-  const sh=e.target.closest('button[data-shift]');
-  if(sh){view.v0=clampStart(view.v0+ +sh.dataset.shift);buildWeekbar();updateBand();return}
-  const btn=e.target.closest('button[data-last]');if(!btn)return;
-  const n=+btn.dataset.last, a=availWeeks();
-  const done=a.filter(w=>!(DS[V().ds].incomplete[w]||[]).length), end=done.length?done[done.length-1]:a[a.length-1];
-  setRange(n===0?a[0]:Math.max(1,end-n+1), n===0?a[a.length-1]:end);
-});
 (function(){
   const bar=$('weekbar'),PAD=22;
-  const geo=()=>{const r=bar.getBoundingClientRect();return{left:r.left+PAD,step:(r.width-2*PAD)/(view.span-1)}};
-  const weekAt=x=>{const g=geo();return Math.max(view.v0,Math.min(view.v0+view.span-1,Math.round(view.v0+(x-g.left)/g.step)))};
+  const geo=()=>{const r=bar.getBoundingClientRect();return{left:r.left+PAD,step:(r.width-2*PAD)/view.span}};
+  const weekAt=x=>{const g=geo();return Math.max(view.v0,Math.min(view.v0+view.span-1,Math.floor(view.v0+(x-g.left)/g.step)))};
   // which part of the selection is under the pointer: left handle, right handle, body or nothing
   const zone=x=>{
-    const g=geo(),l=g.left+(state.week-view.v0)*g.step-8,r=g.left+(selEnd()-view.v0)*g.step+8;
+    const g=geo(),l=g.left+(state.week-view.v0)*g.step,r=g.left+(selEnd()-view.v0+1)*g.step;
     if(x>=l-18&&x<l)return 'l';
     if(x>r&&x<=r+18)return 'r';
     if(state.wEnd!=null&&x>=l&&x<=r)return 'move';
@@ -901,12 +948,12 @@ document.querySelector('.weekpick').addEventListener('click',e=>{
   };
   const CURSOR={l:'ew-resize',r:'ew-resize',move:'grab',new:'crosshair'};
   let drag=null;
-  const stop=()=>{drag=null;dragging=false};
+  const stop=()=>{drag=null};
   bar.addEventListener('pointerdown',e=>{
     if(e.button)return;
     e.preventDefault();bar.focus({preventScroll:true});
     const z=zone(e.clientX),w=weekAt(e.clientX);
-    drag={z,x:e.clientX,w,s:state.week,e:selEnd(),moved:false};dragging=true;
+    drag={z,x:e.clientX,w,s:state.week,e:selEnd(),moved:false};
     bar.setPointerCapture(e.pointerId);
   });
   bar.addEventListener('pointermove',e=>{
@@ -918,7 +965,7 @@ document.querySelector('.weekpick').addEventListener('click',e=>{
     if(drag.z==='l')setRange(drag.e,Math.min(w,drag.e));
     else if(drag.z==='r')setRange(drag.s,Math.max(w,drag.s));
     else if(drag.z==='move'){
-      const len=drag.e-drag.s, s=Math.max(1,Math.min(TOTAL_W-len,drag.s+w-drag.w));
+      const len=drag.e-drag.s, s=Math.max(view.v0,Math.min(view.v0+view.span-1-len,drag.s+w-drag.w));
       setRange(s,s+len);
     }else setRange(drag.w,w);
   });
@@ -930,7 +977,7 @@ document.querySelector('.weekpick').addEventListener('click',e=>{
   bar.addEventListener('keydown',e=>{
     const d=e.key==='ArrowLeft'?-1:e.key==='ArrowRight'?1:0;if(!d)return;
     e.preventDefault();
-    const a=availWeeks(), next=w=>a[Math.max(0,Math.min(a.length-1,a.indexOf(w)+d))];
+    const a=availWeeks().filter(inView), next=w=>a[Math.max(0,Math.min(a.length-1,a.indexOf(w)+d))];
     if(e.shiftKey)setRange(state.week,next(selEnd()));
     else{const w=next(d<0?state.week:selEnd());setRange(w,w)}
   });
@@ -938,13 +985,9 @@ document.querySelector('.weekpick').addEventListener('click',e=>{
 
 /* ---------- boot ---------- */
 (function init(){
-  const rs=Object.keys(DS.resale.dates).length;
-  $('sub').textContent=`資料涵蓋六都（台北、新北、桃園、台中、台南、高雄）共 ${feats.filter(f=>SIXSET.has(f.properties.COUNTYNAME)).length} 個行政區 · 每週一次的 591 快照 · 更新於 ${DATA.generated}`;
-  buildViews();buildCities();buildWeekbar();
-  // Open on the latest week in which every city is complete, so no city looks missing.
-  const done=availWeeks().filter(w=>!(DS[V().ds].incomplete[w]||[]).length);
-  state.week=done.length?done[done.length-1]:Math.max(...availWeeks());
-  fitView();layout();render();
+  $('sub').textContent=`六都 ${feats.filter(f=>SIXSET.has(f.properties.COUNTYNAME)).length} 個行政區 · 591 開價與實價登錄成交 · 更新於 ${DATA.generated}`;
+  buildViews();buildCities();defaultPeriod();buildWeekbar();
+  layout();render();
   let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{layout();render()},150)});
 })();
 })();

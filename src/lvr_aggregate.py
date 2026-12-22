@@ -3,7 +3,9 @@
 Reads the zip files in data/raw/lvr/ and writes data/lvr_stats/lvr.json:
   windows: per month of the latest year, medians over the trailing 6 months of transactions
   history: quarterly medians since 2014
-resale = 買賣 (_a), newdev = 預售屋 (_b), rent = 租賃 (_c).
+resale = 買賣 (_a), newdev = 預售屋 (_b), rent = 租賃 (_c),
+land = 土地 and commercial = 登記用途為商業、辦公、工業 (both from _a).
+  monthly: per district per month since 2014, for the map and table
 Source: 內政部不動產成交案件實際資訊 (政府資料開放授權條款第1版).
 """
 import csv
@@ -25,6 +27,11 @@ RENT_TYPES = ["全部", "整層住家", "獨立套房", "分租套房", "雅房"
 RENT_MAP = {"整棟(戶)出租": "整層住家", "分層出租": "整層住家", "獨立套房": "獨立套房",
             "分租套房": "分租套房", "分租雅房": "雅房"}
 HOMES = r"住宅大樓|華廈|公寓|套房|透天厝"
+# by registered use: recent files no longer label shops and offices in 建物型態
+COMMERCIAL = r"商業用|辦公用|工業用"
+LAND_TYPES = ["全部", "住宅", "商業", "工業", "農業", "非都市", "其他"]
+ZONES = {"住": "住宅", "商": "商業", "工": "工業", "農": "農業"}
+VARIANTS = {"rent": RENT_TYPES, "land": LAND_TYPES}
 # remarks that mean the price is not a normal market price
 SPECIAL = r"親友|特殊關係|員工|共有人|政府|拍賣|債權|債務|瑕疵|凶|急買|急賣|僅車位|毛胚"
 
@@ -90,32 +97,64 @@ def parse_dates(s):
 
 
 def clean(kind, df):
+    """kind: resale, newdev, rent, land or commercial (the last two are cut from the sales file)."""
     date_col = "租賃年月日" if kind == "rent" else "交易年月日"
     d = parse_dates(df[date_col])
-    keep = d.between("2014-01-01", pd.Timestamp.today()) & df["鄉鎮市區"].notna()
-    keep &= df["建物型態"].fillna("").str.contains(HOMES) & (df["交易標的"].fillna("") != "車位")
-    keep &= ~df["備註"].fillna("").str.contains(SPECIAL)
+    target, form, note = df["交易標的"].fillna(""), df["建物型態"].fillna(""), df["備註"].fillna("")
+    keep = d.between("2014-01-01", pd.Timestamp.today()) & df["鄉鎮市區"].notna() & ~note.str.contains(SPECIAL)
+    if kind == "land":
+        # reserved public-facility land sells at a tiny fraction of market price
+        keep &= (target == "土地") & ~note.str.contains("公共設施|道路用地")
+    else:
+        keep &= (target != "車位") & (target != "土地")
+        keep &= df["主要用途"].fillna("").str.contains(COMMERCIAL) if kind == "commercial" else form.str.contains(HOMES)
     if kind == "resale":
         # new homes handed over years after their pre-sale contract are not second-hand sales
-        keep &= ~df["備註"].fillna("").str.contains("預售")
+        keep &= ~note.str.contains("預售")
     if kind == "newdev" and "解約情形" in df:
         keep &= df["解約情形"].fillna("").str.strip() == ""
     df = df[keep].copy()
     df["date"] = d[keep]
     df["district"] = df["鄉鎮市區"].str.strip()
+    df["type"] = None
     if kind == "rent":
         rent = num(df, "總額元") - num(df, "車位總額元").fillna(0)
         area = (num(df, "建物總面積平方公尺") - num(df, "車位面積平方公尺").fillna(0)) / PING
         df["total"] = rent.where(rent.between(1000, 1_000_000))
-        df["unit"] = (rent / area).where(area.between(2, 300) & rent.between(1000, 1_000_000))
+        df["area"] = area.where(area.between(2, 300))
+        df["unit"] = df["total"] / df["area"]
         df["type"] = df.get("出租型態", pd.Series(index=df.index, dtype=str)).map(RENT_MAP)
         df = df[df["total"].notna()]
     else:
         unit = num(df, "單價元平方公尺") * PING / 10000
-        df["unit"] = unit.where(unit.between(3, 600))
         df["total"] = num(df, "總價元") / 10000
+        if kind == "land":
+            df["area"] = num(df, "土地移轉總面積平方公尺") / PING
+            df["unit"] = unit.where(unit.between(0.01, 2000))
+            zone = df["都市土地使用分區"].fillna("").str.strip().map(ZONES)
+            rural = df["非都市土地使用分區"].fillna("").str.len() > 0
+            df["type"] = zone.where(zone.notna(), rural.map({True: "非都市", False: "其他"}))
+        else:
+            df["area"] = (num(df, "建物移轉總面積平方公尺") - num(df, "車位移轉總面積平方公尺").fillna(0)) / PING
+            df["unit"] = unit.where(unit.between(3, 600))
         df = df[df["unit"].notna()]
-    return df[["city", "district", "date", "unit", "total"] + (["type"] if kind == "rent" else [])]
+    return df[["city", "district", "date", "unit", "total", "area", "type"]]
+
+
+def monthly(df, months, digits):
+    """{'city|district': [[month index, n, median unit, median total, median area], ...]}"""
+    df = df.assign(m=df["date"].dt.to_period("M").astype(str))
+    index = {m: i for i, m in enumerate(months)}
+    df = df[df["m"].isin(index)]
+    t = df.groupby(["city", "district", "m"]).agg(n=("date", "size"), unit=("unit", "median"),
+                                                  total=("total", "median"), area=("area", "median"))
+    out = {}
+    for (city, district, m), row in t.iterrows():
+        out.setdefault(f"{city}|{district}", []).append(
+            [index[m], int(row.n), None if pd.isna(row.unit) else round(float(row.unit), digits),
+             None if pd.isna(row.total) else round(float(row.total)),
+             None if pd.isna(row.area) else round(float(row.area), 1)])
+    return out
 
 
 def summarise(df, digits):
@@ -141,7 +180,11 @@ def latest_month(df):
 
 
 def main():
-    data = {k: clean(k, v) for k, v in load().items()}
+    raw = load()
+    data = {k: clean(k, v) for k, v in raw.items()}
+    data["land"] = clean("land", raw["resale"])
+    data["commercial"] = clean("commercial", raw["resale"])
+    del raw
     last = latest_month(data["resale"])
     months = pd.period_range("2025-12", last, freq="M")  # every month the 591 weeks can point at
     quarters = [str(q) for q in pd.period_range("2014Q1", last.asfreq("Q"), freq="Q")]
@@ -151,12 +194,19 @@ def main():
         start, end = (m - WINDOW_MONTHS + 1).start_time, m.end_time
         block = {}
         for kind, df in data.items():
+            if kind not in KINDS.values():
+                continue
             sub = df[df["date"].between(start, end)]
             if kind == "rent":
                 block[kind] = {t: summarise(sub if t == "全部" else sub[sub["type"] == t], 0) for t in RENT_TYPES}
             else:
                 block[kind] = summarise(sub, 2)
         out["windows"][str(m)] = block
+    all_months = [str(m) for m in pd.period_range("2014-01", last, freq="M")]
+    out["months"] = all_months
+    out["monthly"] = {kind: {t: monthly(df if t == "全部" else df[df["type"] == t], all_months,
+                                        0 if kind == "rent" else 2)
+                             for t in VARIANTS.get(kind, ["全部"])} for kind, df in data.items()}
     for kind, df in data.items():
         hist = {}
         q = df["date"].dt.to_period("Q").astype(str)
@@ -168,7 +218,7 @@ def main():
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"Wrote {OUT} ({OUT.stat().st_size / 1e3:.0f} KB); latest month {last}")
-    for kind in data:
+    for kind in KINDS.values():
         city = {k[:-1]: v[:2] for k, v in out["windows"][str(last)][kind].get("全部", out["windows"][str(last)][kind]).items() if k.endswith("|")}
         print(kind, city)
 
