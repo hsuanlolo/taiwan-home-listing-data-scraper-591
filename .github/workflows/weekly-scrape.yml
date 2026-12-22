@@ -110,8 +110,14 @@ jobs:
       - name: Archive full snapshot as a release asset
         run: |
           tar -czf "snapshot-$SCRAPE_DATE.tar.gz" -C merged .
-          gh release create "snapshot-$SCRAPE_DATE" "snapshot-$SCRAPE_DATE.tar.gz" \
-            --title "Full snapshot $SCRAPE_DATE" \
+          # The run number keeps the tag unique when the workflow runs twice on one day.
+          TAG="snapshot-$SCRAPE_DATE-run$GITHUB_RUN_NUMBER"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "snapshot-$SCRAPE_DATE.tar.gz" --clobber
+            exit 0
+          fi
+          gh release create "$TAG" "snapshot-$SCRAPE_DATE.tar.gz" \
+            --title "Full snapshot $SCRAPE_DATE (run $GITHUB_RUN_NUMBER)" \
             --notes "All listings scraped on $SCRAPE_DATE (CSV per dataset and city, plus coverage JSON)."
 
       - name: Commit statistics and dashboard
