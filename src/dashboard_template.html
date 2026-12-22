@@ -153,7 +153,7 @@ td.key{font-weight:600}
     <select id="variant" aria-label="房型或土地分區" hidden></select>
     <details class="dd" id="citydd"><summary id="citysum">全部六都</summary><div class="menu" id="citymenu"></div></details>
     <select id="dsel" aria-label="行政區"></select>
-    <label class="sel">地圖顏色 <select id="metric"><option value="unit">每坪單價</option><option value="total">總價</option><option value="growth">增長率</option></select></label>
+    <label class="sel">地圖顏色 <select id="metric"><option value="unit">每坪單價</option><option value="total">總價</option><option value="growth">年增率</option></select></label>
     <label class="sel">比較 <select id="scale"><option value="city">各縣市自己比</option><option value="group">所選縣市一起比</option></select></label>
   </div>
 
@@ -211,10 +211,10 @@ td.key{font-weight:600}
     </div>
     <div class="tablewrap" style="margin-top:10px"><table id="tbl"></table></div>
     <details><summary class="sub">資料說明</summary><ul class="foot">
-      <li>地圖色階全部統一：綠色最低，黃色是中位水準，紅色最高，深紅是最頂端；增長率則是綠色下跌、黃色持平、紅色上漲。「各縣市自己比」每個市用自己的中位與高低點上色，所以不同市的同一顏色不代表同樣價格；要跨市比價請選「所選縣市一起比」。只選一個縣市時兩者相同。顏色是相對於目前選的期間與縣市，跨期間比較請用「時期比較」。</li>
+      <li>地圖色階全部統一：綠色最低，黃色是中位水準，紅色最高，深紅是最頂端；年增率（和去年同期比）則是綠色下跌、黃色持平、紅色上漲。「各縣市自己比」每個市用自己的中位與高低點上色，所以不同市的同一顏色不代表同樣價格；要跨市比價請選「所選縣市一起比」。只選一個縣市時兩者相同。顏色是相對於目前選的期間與縣市，跨期間比較請用「時期比較」。</li>
       <li>實價登錄是成交價，來源為內政部不動產成交案件實際資訊（政府資料開放授權條款第 1 版）。表格和資訊框的成交值取所選週所在月份往前 6 個月，超過最新資料月份時取最新的 6 個月。中古屋對應買賣，新建案對應預售屋（已排除解約），租屋對應租賃。只計住宅類建物，排除親友等特殊關係、政府標讓售、僅車位等交易，單價採官方欄位。</li>
       <li>「開價比成交」是 591 開價中位數除以成交中位數再減 1。兩邊的物件組合（屋齡、坪數、類型）和時間不同，只能當作大致的價差參考。淺藍週的 591 樣本偏向最新刊登，差距更需要保留看待。</li>
-      <li>深藍週是完整資料：每個縣市抓取全部刊登，區、路段、社區的數字代表整個市場。淺藍週是早期的樣本：每縣市只抓到最新刊登的 1,800 筆（約為中古屋全量的 4%），偏向新刊登的物件，水準與完整資料週不同，所以兩段之間的「較前期」不計算。</li>
+      <li>深藍週是完整資料：每個縣市抓取全部刊登，區、路段、社區的數字代表整個市場。淺藍週是早期的樣本：每縣市只抓到最新刊登的 1,800 筆（約為中古屋全量的 4%），偏向新刊登的物件，水準與完整資料週不同，所以兩者之間的年增率不計算。</li>
       <li>樣本少於門檻（中古屋、租屋 5 筆；新建案 3 個開價建案）的區不上色。某縣市當週抓取不完整時，整個縣市標示為資料不完整，不用殘缺資料計算。路段與社區排行預設只列 10 筆以上，5–9 筆需勾選才顯示。</li>
       <li>中古屋與租屋已排除車位。平均數容易受極端值影響，建議以中位數為準；區級樣本小時，單週中位數仍會有波動。新建案僅計算以「萬/坪」開價的建案，價格待定或以「萬/戶」開價者不計入中位數。</li>
       <li>租屋的房型欄位來自刊登的格局，套房與雅房多半沒有格局資料，因此房型戶數會少於總戶數。591 的資料沒有座標，因此最小的地圖單位是區；路段取自地址、社區取自刊登的社區名稱，以排行表呈現。</li>
@@ -303,12 +303,6 @@ function weekMap(ds,w){
 const V = () => (isDeal()?DEAL_VIEWS:VIEWS)[state.view];
 const availWeeks = () => Object.keys(DS[V().ds].dates).map(Number).sort((a,b)=>a-b);
 const isAvail = w => DS[V().ds].dates[w]!==undefined;
-function prevMap(w){
-  const a=availWeeks().filter(x=>x<w); if(!a.length)return null;
-  const pw=a[a.length-1], md_=DS[V().ds].modes;
-  if(md_[pw]!==md_[w])return null;
-  return weekMap(V().ds,pw);
-}
 /* ---------- multi-week range ---------- */
 const COUNT_F=new Set(['n','r11','r1','r2','r3','r4','r5','a0','a1','a2','a3','down','carport','pet','elev','metro','nAll','done','pre']);
 function rangeWeeks(){
@@ -351,13 +345,20 @@ function mapForWeeks(ws){
   mapsCache.set(ck,out);return out;
 }
 const curMap=()=>mapForWeeks(rangeWeeks());
-function prevMapR(){
-  const ws=rangeWeeks(), a=availWeeks().filter(x=>x<ws[0]), k=ws.length;
-  if(a.length<k)return null;
-  const pw=a.slice(-k), modes=DS[V().ds].modes;
-  if(pw.some(x=>modes[x]!==curMode()))return null;
-  return mapForWeeks(pw);
+/* The same month (or ISO week) one year earlier. */
+function yearAgo(w){
+  if(isDeal())return w>12?w-12:null;
+  const x=DATA.weeks[w-1], hit=DATA.weeks.find(y=>y.year===x.year-1&&y.week===x.week);
+  return hit?hit.w:null;
 }
+/* Data for the selected period a year earlier; null when there is nothing comparable. */
+function prevMapR(){
+  const have=new Set(availWeeks()), modes=DS[V().ds].modes;
+  const prior=rangeWeeks().map(yearAgo).filter(w=>w!=null&&have.has(w)&&modes[w]===curMode());
+  // a range needs at least half of its periods to exist last year
+  return prior.length&&prior.length*2>=rangeWeeks().length?mapForWeeks(prior):null;
+}
+const noYearAgo=()=>isDeal()?'2014 年的資料沒有更早的去年同期可比':'591 資料從 2026 年 5 月開始，且早期是樣本，2027 年 12 月起才有年增率；要看年增率請切到實價登錄成交';
 function weekLabel(ws){
   const a=P()[ws[0]-1], b=P()[ws[ws.length-1]-1];
   if(isDeal()){
@@ -375,7 +376,7 @@ const isRent=()=>state.view==='rent';
 function metricInfo(){
   const v=V();
   if(state.metric==='total'&&TOTAL[v.ds])return TOTAL[v.ds];
-  if(state.metric==='growth')return{label:isRent()?'每坪租金增長率':'單價增長率',unit:'較前期',growth:true};
+  if(state.metric==='growth')return{label:isRent()?'每坪租金年增率':'單價年增率',unit:'和去年同期比',growth:true};
   return{f:v.med,label:isRent()?'每坪租金中位數':'單價中位數',unit:v.unit,dec:v.dec};
 }
 function weightedMedian(list){ // [value, weight]
@@ -784,9 +785,9 @@ function renderLegend(cur){
   let title, left, mid, right, note='';
   if(m.growth){
     const prev=prevMapR(), sc=growthScale(cur,prev), p=(sc.span*100).toFixed(0);
-    title=`<b>${m.label}</b><br>和前一段相同長度的期間比`;
+    title=`<b>${m.label}</b><br>和去年同期比`;
     left=`−${p}% 下跌`; mid='持平'; right=`上漲 +${p}%`;
-    if(!prev)note='<div class="nd">這個期間沒有可比較的前期</div>';
+    if(!prev)note=`<div class="nd">${noYearAgo()}</div>`;
   }else{
     const scales=priceScales(cur,m.f), cities=SIX.filter(c=>picked(c)&&scales[c]);
     const together=state.scale==='group'||cities.length<2;
@@ -819,23 +820,23 @@ function cols(){
   if(isDeal()){
     const rent=isRent();
     return [{k:'city',t:'縣市',l:1,g:'',str:1},{k:'dist',t:'行政區',l:1,str:1},{k:'n',t:'成交筆數',g:'實價登錄成交'},
-      {k:'med',t:rent?'每坪租金中位數（元）':'單價中位數（萬/坪）',d:v.dec},{k:'chg',t:'較前期',pct:1},
+      {k:'med',t:rent?'每坪租金中位數（元）':'單價中位數（萬/坪）',d:v.dec},{k:'chg',t:'年增率',pct:1},
       {k:'total',t:rent?'月租中位數（元）':'總價中位數（萬）',d:0},{k:'area',t:'中位坪數',d:1},
       ...(askMap()?.size?[{k:'ask',t:'591 開價中位數',g:'591 對照',d:v.dec},{k:'gap',t:'開價比成交',pct:1}]:[])];
   }
   const room=[{k:'r11',t:'1房1廳',g:'房型（戶）'},{k:'r1',t:'1房'},{k:'r2',t:'2房'},{k:'r3',t:'3房'},{k:'r4',t:'4房'},{k:'r5',t:'5房+'}];
   const base=[{k:'city',t:'縣市',l:1,g:'',str:1},{k:'dist',t:'行政區',l:1,str:1}];
   if(v.ds==='resale')return [...base,{k:'n',t:'戶數',g:'價格'},
-    {k:'medUnit',t:'單價中位數（萬/坪）',d:1},{k:'meanUnit',t:'單價平均（萬/坪）',d:1},{k:'chg',t:'較前期',pct:1},{k:'medTotal',t:'總價中位數（萬）',d:0},{k:'meanTotal',t:'總價平均（萬）',d:0},
+    {k:'medUnit',t:'單價中位數（萬/坪）',d:1},{k:'meanUnit',t:'單價平均（萬/坪）',d:1},{k:'chg',t:'年增率',pct:1},{k:'medTotal',t:'總價中位數（萬）',d:0},{k:'meanTotal',t:'總價平均（萬）',d:0},
     ...room,
     {k:'a0',t:'≤5年',g:'屋齡（戶）'},{k:'a1',t:'5–20年'},{k:'a2',t:'20–30年'},{k:'a3',t:'30年+'},
     {k:'medArea',t:'中位坪數',g:'其他',d:1},{k:'down',t:'降價戶數'},{k:'carport',t:'含車位戶數'}];
   if(v.ds==='rent')return [...base,{k:'n',t:'戶數',g:'價格'},
-    {k:'medPing',t:'每坪租金中位數（元）',d:0},{k:'meanPing',t:'每坪租金平均（元）',d:0},{k:'chg',t:'較前期',pct:1},{k:'med',t:'月租中位數（元）',d:0},{k:'mean',t:'月租平均（元）',d:0},
+    {k:'medPing',t:'每坪租金中位數（元）',d:0},{k:'meanPing',t:'每坪租金平均（元）',d:0},{k:'chg',t:'年增率',pct:1},{k:'med',t:'月租中位數（元）',d:0},{k:'mean',t:'月租平均（元）',d:0},
     ...room,
     {k:'medArea',t:'中位坪數',g:'其他',d:1},{k:'pet',t:'可養寵物'},{k:'elev',t:'有電梯'},{k:'metro',t:'近捷運'}];
   return [...base,{k:'n',t:'開價建案數',g:'價格'},{k:'nAll',t:'建案總數'},
-    {k:'med',t:'單價中位數（萬/坪）',d:1},{k:'mean',t:'單價平均（萬/坪）',d:1},{k:'chg',t:'較前期',pct:1},
+    {k:'med',t:'單價中位數（萬/坪）',d:1},{k:'mean',t:'單價平均（萬/坪）',d:1},{k:'chg',t:'年增率',pct:1},
     {k:'done',t:'新成屋',g:'建案狀態'},{k:'pre',t:'預售/待確認'},
     {k:'r1',t:'提供1房',g:'房型（提供該房型的建案數）'},{k:'r2',t:'2房'},{k:'r3',t:'3房'},{k:'r4',t:'4房'},{k:'r5',t:'5房+'}];
 }
@@ -927,10 +928,10 @@ function tipHtml(f){
   const prev=prevMapR(), p=prev&&prev.get(k), enough=sz(o)>=v.minN;
   const chg=(p&&p[field]&&o[field]!=null&&enough&&sz(p)>=v.minN)?o[field]/p[field]-1:null;
   const big=m.growth
-    ?`<div class="big"><span class="${pctCls(chg)}">${pct(chg)}</span> <small>${name}較前期</small></div>`
+    ?`<div class="big"><span class="${pctCls(chg)}">${pct(chg)}</span> <small>${name}年增率</small></div>`
     :`<div class="big">${nf(o[field],dec)} <small>${unit} ${name}${isRange()?'（各期加權平均）':''}</small></div>`;
   const count=isDeal()?`${o.n.toLocaleString('zh-TW')} 筆`:v.ds==='newdev'?`開價 ${nf(o.n)} 案 / 共 ${nf(o.nAll)} 案`:`${nf(o.n)} 戶`;
-  const line=`<div>${count}${m.growth?'':` · <span class="${pctCls(chg)}">較前期 ${pct(chg)}</span>`}</div>`;
+  const line=`<div>${count}${m.growth?'':` · <span class="${pctCls(chg)}">年增 ${pct(chg)}</span>`}</div>`;
 
   const rows=[], rent=isRent();
   const unitText=()=>[rent?'每坪租金（元）':'單價（萬/坪）',isDeal()?nf(o.med,v.dec):`中位 ${nf(o[v.med],v.dec)} / 平均 ${nf(o[v.mean],v.dec)}`];
