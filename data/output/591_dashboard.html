@@ -656,7 +656,9 @@ function updateBand(ws){
   const rs=Object.keys(DS.resale.dates).length;
   $('sub').textContent=`資料涵蓋六都（台北、新北、桃園、台中、台南、高雄）共 ${feats.filter(f=>SIXSET.has(f.properties.COUNTYNAME)).length} 個行政區 · 每週一次的 591 快照 · 更新於 ${DATA.generated}`;
   buildViews();buildCities();buildWeekbar();
-  state.week=Math.max(...availWeeks());
+  // Open on the latest week in which every city is complete, so no city looks missing.
+  const done=availWeeks().filter(w=>!(DS[V().ds].incomplete[w]||[]).length);
+  state.week=done.length?done[done.length-1]:Math.max(...availWeeks());
   layout();render();
   let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{layout();render()},150)});
 })();
