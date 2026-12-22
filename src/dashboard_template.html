@@ -98,6 +98,7 @@ select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:8
 #map path{vector-effect:non-scaling-stroke}
 .town{stroke:#fff;stroke-width:.6px;transition:fill .25s}
 .town.six{cursor:pointer}
+.town:not(.six){stroke:#eceff3}  /* no district lines outside the six cities */
 .town.hl{stroke:#111;stroke-width:1.8px}
 .town.sel{stroke:#2563eb;stroke-width:2.6px}
 .countyline{fill:none;stroke:#27313f;stroke-width:1.7px;stroke-opacity:.8;stroke-linejoin:round;pointer-events:none}
@@ -723,8 +724,13 @@ function layout(){
   proj=d3.geoMercator().fitExtent([[20,16],[W-20,H-16]],box);
   path=d3.geoPath(proj);
   towns.attr('d',path);
-  gLine.selectAll('path').data([topojson.mesh(TOPO,TOPO.objects.counties,(a,b)=>a!==b)]).join('path').attr('class','countyline').attr('d',path);
   focusCity(false);
+}
+/* City borders: only between two of the six cities, and only next to a selected one. */
+function drawBorders(){
+  const name=g=>g.properties.COUNTYNAME;
+  const mesh=topojson.mesh(TOPO,TOPO.objects.counties,(a,b)=>a!==b&&SIXSET.has(name(a))&&SIXSET.has(name(b))&&(picked(name(a))||picked(name(b))));
+  gLine.selectAll('path').data([mesh]).join('path').attr('class','countyline').attr('d',path);
 }
 function focusCity(animate=true){
   let t=d3.zoomIdentity;
@@ -746,6 +752,7 @@ function render(){
     if(!SIXSET.has(f.properties.COUNTYNAME))return OTHER;
     return color(keyOf(f))||NODATA;
   });
+  drawBorders();
   // fade the cities that are not selected so their colours don't compete
   towns.classed('dim',f=>SIXSET.has(f.properties.COUNTYNAME)&&!picked(f.properties.COUNTYNAME));
   renderLegend(cur); renderSummary(cur,inc); renderTable(cur); $('drillcard').hidden=isDeal(); renderDrill(); renderHistory(); renderCompare();
