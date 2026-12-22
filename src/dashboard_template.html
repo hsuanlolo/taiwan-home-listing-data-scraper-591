@@ -914,49 +914,64 @@ $('tbl').addEventListener('mouseleave',()=>towns.classed('hl',false));
 /* ---------- tooltip ---------- */
 const tip=$('tip');
 function tipHtml(f){
-  const v=V(),k=keyOf(f),ws=rangeWeeks(),w=ws[0],cur=curMap(),o=cur&&cur.get(k);
+  const v=V(),k=keyOf(f),ws=rangeWeeks(),cur=curMap(),o=cur&&cur.get(k);
   const city=f.properties.COUNTYNAME,dist=f.properties.TOWNNAME;
   const head=`<h4>${city} ${dist}</h4><div class="meta">${weekLabel(ws)} · ${isDeal()?'成交':'開價'}</div>`;
   if(!o){
     const inc=ws.some(x=>(DS[v.ds].incomplete[x]||[]).includes(city));
     return head+`<div>${inc?'這個縣市抓取不完整，沒有計算。':'這段期間沒有這個區的資料。'}</div>`;
   }
-  const prev=prevMapR(), p=prev&&prev.get(k);
-  const chg=(p&&p[v.med]&&o[v.med]!=null&&sz(p)>=v.minN&&sz(o)>=v.minN)?o[v.med]/p[v.med]-1:null;
-  const low=sz(o)<v.minN?`<div style="color:#b45309">樣本不足（n&lt;${v.minN}），地圖不上色</div>`:'';
-  const cb=baseFor(cur,v.med)[city];
-  const relLine=cb&&o[v.med]!=null&&sz(o)>=v.minN?`<div>比${state.scale==='group'?'所選縣市':city}中位水準（${nf(cb,v.dec)} ${v.unit}）<span class="${pctCls(o[v.med]/cb-1)}">${pct(o[v.med]/cb-1)}</span></div>`:'';
-  const kv=(a)=>'<div class="kv">'+a.map(([x,y])=>`<div>${x}</div><div>${y}</div>`).join('')+'</div>';
+  // the headline follows the map: unit price, total price (or monthly rent) or growth
+  const m=metricInfo(), field=m.growth?v.med:m.f, isTotal=field!==v.med, dec=isTotal?m.dec:v.dec;
+  const unit=isTotal?m.unit:v.unit, name=isTotal?m.label:(isRent()?'每坪租金中位數':'單價中位數');
+  const prev=prevMapR(), p=prev&&prev.get(k), enough=sz(o)>=v.minN;
+  const chg=(p&&p[field]&&o[field]!=null&&enough&&sz(p)>=v.minN)?o[field]/p[field]-1:null;
+  const big=m.growth
+    ?`<div class="big"><span class="${pctCls(chg)}">${pct(chg)}</span> <small>${name}較前期</small></div>`
+    :`<div class="big">${nf(o[field],dec)} <small>${unit} ${name}${isRange()?'（各期加權平均）':''}</small></div>`;
+  const count=isDeal()?`${o.n.toLocaleString('zh-TW')} 筆`:v.ds==='newdev'?`開價 ${nf(o.n)} 案 / 共 ${nf(o.nAll)} 案`:`${nf(o.n)} 戶`;
+  const line=`<div>${count}${m.growth?'':` · <span class="${pctCls(chg)}">較前期 ${pct(chg)}</span>`}</div>`;
+
+  const rows=[], rent=isRent();
+  const unitText=()=>[rent?'每坪租金（元）':'單價（萬/坪）',isDeal()?nf(o.med,v.dec):`中位 ${nf(o[v.med],v.dec)} / 平均 ${nf(o[v.mean],v.dec)}`];
+  const totalText=()=>{
+    if(isDeal())return[rent?'月租中位（元）':'總價中位（萬）',o.total==null?'–':nf(o.total)];
+    if(v.ds==='rent')return['月租（元）',`中位 ${nf(o.med)} / 平均 ${nf(o.mean)}`];
+    return['總價（萬）',`中位 ${nf(o.medTotal)} / 平均 ${nf(o.meanTotal)}`];
+  };
+  if(m.growth||isTotal)rows.push(unitText());
+  if(v.ds!=='newdev'&&!(isTotal&&!m.growth&&isDeal()))rows.push(totalText());
+  if(isDeal())rows.push(['中位坪數',o.area==null?'–':nf(o.area,1)]);
+  else{
+    if(v.ds==='newdev'){
+      if(!isTotal&&!m.growth)rows.push(['平均（萬/坪）',nf(o.mean,1)]);
+      rows.push(['建案狀態',`新成屋 ${o.done} · 預售/待確認 ${o.pre}`],['提供房型（案）',`1房 ${o.r1} · 2房 ${o.r2} · 3房 ${o.r3} · 4房 ${o.r4} · 5房+ ${o.r5}`]);
+    }else{
+      rows.push(['房型（戶）',`1房1廳 ${o.r11} · 1房 ${o.r1} · 2房 ${o.r2} · 3房 ${o.r3} · 4房 ${o.r4} · 5房+ ${o.r5}`]);
+      if(v.ds==='resale')rows.push(['屋齡（戶）',`≤5年 ${o.a0} · 5–20年 ${o.a1} · 20–30年 ${o.a2} · 30年+ ${o.a3}`],['其他',`中位 ${nf(o.medArea,1)} 坪 · 降價 ${o.down} · 含車位 ${o.carport}`]);
+      else rows.push(['其他',`中位 ${nf(o.medArea,1)} 坪 · 可養寵物 ${o.pet} · 有電梯 ${o.elev} · 近捷運 ${o.metro}`]);
+    }
+  }
+  const kv='<div class="kv">'+rows.map(([x,y])=>`<div>${x}</div><div>${y}</div>`).join('')+'</div>';
+
+  const base=baseFor(cur,field)[city];
+  const relLine=base&&o[field]!=null&&enough?`<div>比${state.scale==='group'?'所選縣市':city}中位水準（${nf(base,dec)} ${unit}）<span class="${pctCls(o[field]/base-1)}">${pct(o[field]/base-1)}</span></div>`:'';
+  const low=enough?'':`<div style="color:#b45309">樣本不足（n&lt;${v.minN}），地圖不上色</div>`;
+
+  // the other source, on the same measure
+  let other='';
   if(isDeal()){
-    const a=askMap(), av=a&&a.get(k)&&a.get(k).unit;
-    return head+`<div class="big">${o.med==null?'–':nf(o.med,v.dec)} <small>${v.unit} 中位數</small></div>
-    <div>${o.n.toLocaleString('zh-TW')} 筆 · <span class="${pctCls(chg)}">較前期 ${pct(chg)}</span></div>`+
-    kv([[isRent()?'月租中位（元）':'總價中位（萬）',o.total==null?'–':nf(o.total)],['中位坪數',o.area==null?'–':nf(o.area,1)]])+relLine+
-    (av&&o.med&&o.n>=5?`<div>591 開價 ${nf(av,v.dec)} <span class="${pctCls(av/o.med-1)}">${pct(av/o.med-1)}</span></div>`:'')+low;
-  }
-  let body='';
-  if(v.ds==='resale'){
-    body=`<div class="big">${nf(o[v.med],v.dec)} <small>${v.unit} 中位數${isRange()?'（各週中位數加權平均）':''}</small></div>
-    <div>平均 ${nf(o[v.mean],v.dec)} · ${nf(o.n)} 戶 · <span class="${pctCls(chg)}">較前期 ${pct(chg)}</span></div>`+
-    kv([['總價（萬）',`中位 ${nf(o.medTotal)} / 平均 ${nf(o.meanTotal)}`],
-        ['房型（戶）',`1房1廳 ${o.r11} · 1房 ${o.r1} · 2房 ${o.r2} · 3房 ${o.r3} · 4房 ${o.r4} · 5房+ ${o.r5}`],
-        ['屋齡（戶）',`≤5年 ${o.a0} · 5–20年 ${o.a1} · 20–30年 ${o.a2} · 30年+ ${o.a3}`],
-        ['其他',`中位 ${nf(o.medArea,1)} 坪 · 降價 ${o.down} · 含車位 ${o.carport}`]]);
-  }else if(v.ds==='rent'){
-    body=`<div class="big">${nf(o.medPing)} <small>元/坪·月 中位數${isRange()?'（各週中位數加權平均）':''}</small></div>
-    <div>平均 ${nf(o.meanPing)} · ${nf(o.n)} 戶 · <span class="${pctCls(chg)}">較前期 ${pct(chg)}</span></div>`+
-    kv([['月租（元）',`中位 ${nf(o.med)} / 平均 ${nf(o.mean)}`],['房型（戶）',`1房1廳 ${o.r11} · 1房 ${o.r1} · 2房 ${o.r2} · 3房 ${o.r3} · 4房 ${o.r4} · 5房+ ${o.r5}`],
-        ['其他',`中位 ${nf(o.medArea,1)} 坪 · 可養寵物 ${o.pet} · 有電梯 ${o.elev} · 近捷運 ${o.metro}`]]);
+    const a=!isTotal&&askMap(), av=a&&a.get(k)&&a.get(k).unit;
+    if(av&&o.med&&o.n>=5)other=`<div>591 開價 ${nf(av,v.dec)} <span class="${pctCls(av/o.med-1)}">${pct(av/o.med-1)}</span></div>`;
   }else{
-    body=`<div class="big">${o.med==null?'–':nf(o.med,1)} <small>萬元/坪 中位數${isRange()?'（各週中位數加權平均）':''}</small></div>
-    <div>平均 ${nf(o.mean,1)} · 開價 ${o.n} 案 / 共 ${o.nAll} 案 · <span class="${pctCls(chg)}">較前期 ${pct(chg)}</span></div>`+
-    kv([['建案狀態',`新成屋 ${o.done} · 預售/待確認 ${o.pre}`],
-        ['提供房型（案）',`1房 ${o.r1} · 2房 ${o.r2} · 3房 ${o.r3} · 4房 ${o.r4} · 5房+ ${o.r5}`]]);
+    const win=lvrWindow(), d=deal(win,k);
+    if(win){
+      const dv=d&&d.n>=5?(isTotal?d.total:d.unit):null, gap=dv&&o[field]!=null&&enough?o[field]/dv-1:null;
+      other=`<div style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px">實價登錄 ${win.range}<br>`+
+        (dv?`成交中位 <b>${nf(dv,dec)}</b> ${unit} · ${d.n.toLocaleString('zh-TW')} 筆<br>開價比成交 <span class="${pctCls(gap)}">${pct(gap)}</span>`:'成交筆數不足 5 筆')+'</div>';
+    }
   }
-  const win=lvrWindow(), d=deal(win,k), gap=gapOf(o,d);
-  const dealLine=!win?'':`<div style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px">實價登錄 ${win.range}<br>`+
-    (d&&d.n>=5?`成交中位 <b>${nf(d.unit,v.dec)}</b> ${v.unit} · ${d.n.toLocaleString('zh-TW')} 筆<br>開價比成交 <span class="${pctCls(gap)}">${pct(gap)}</span>`:'成交筆數不足 5 筆')+'</div>';
-  return head+body+relLine+low+dealLine;
+  return head+big+line+kv+relLine+low+other;
 }
 function moveTip(e){
   const pad=14,w=tip.offsetWidth,h=tip.offsetHeight;
