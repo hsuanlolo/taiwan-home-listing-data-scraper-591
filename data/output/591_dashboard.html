@@ -98,10 +98,10 @@ select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:8
 #map path{vector-effect:non-scaling-stroke}
 .town{stroke:#fff;stroke-width:.6px;transition:fill .25s}
 .town.six{cursor:pointer}
-.town:not(.six){stroke:#eceff3}  /* no district lines outside the six cities */
 .town.hl{stroke:#111;stroke-width:1.8px}
 .town.sel{stroke:#2563eb;stroke-width:2.6px}
-.countyline{fill:none;stroke:#27313f;stroke-width:1.7px;stroke-opacity:.8;stroke-linejoin:round;pointer-events:none}
+.countyline{fill:none;stroke:#7b8794;stroke-width:.9px;pointer-events:none}
+.cityline{fill:none;stroke:#27313f;stroke-width:1.2px;stroke-opacity:.85;stroke-linejoin:round;pointer-events:none}
 .panel{position:absolute;background:rgba(255,255,255,.94);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:12.5px}
 #legend{left:14px;bottom:14px;width:230px}
 #legend .bar{height:12px;border-radius:6px;margin:6px 0 4px}
@@ -741,11 +741,12 @@ function layout(){
   towns.attr('d',path);
   focusCity(false);
 }
-/* City borders: only between two of the six cities, and only next to a selected one. */
+/* Grey lines for every county; a dark outline around the whole of each selected city. */
 function drawBorders(){
-  const name=g=>g.properties.COUNTYNAME;
-  const mesh=topojson.mesh(TOPO,TOPO.objects.counties,(a,b)=>a!==b&&SIXSET.has(name(a))&&SIXSET.has(name(b))&&(picked(name(a))||picked(name(b))));
-  gLine.selectAll('path').data([mesh]).join('path').attr('class','countyline').attr('d',path);
+  const chosen=g=>SIXSET.has(g.properties.COUNTYNAME)&&picked(g.properties.COUNTYNAME);
+  const line=(cls,filter)=>gLine.selectAll('path.'+cls).data([topojson.mesh(TOPO,TOPO.objects.counties,filter)]).join('path').attr('class',cls).attr('d',path);
+  line('countyline',(a,b)=>a!==b);
+  line('cityline',(a,b)=>chosen(a)||chosen(b));
 }
 function focusCity(animate=true){
   let t=d3.zoomIdentity;
