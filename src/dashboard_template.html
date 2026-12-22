@@ -637,12 +637,15 @@ const nfx=(v,d)=>v==null?'–':v.toLocaleString('zh-TW',{minimumFractionDigits:d
 function drawCompare(series,dec){
   const key=cmpMetric, isPct=key==='mom';
   const show=v=>v==null?'–':isPct?pct(v):nfx(v,key==='unit'?dec:key==='index'?1:0);
-  const W_=$('cwrap').clientWidth, H_=300, M={l:56,r:14,t:10,b:26}, L=Math.max(1,...series.map(x=>x.pts.length));
+  const W_=$('cwrap').clientWidth, H_=300, M={l:56,r:28,t:10,b:26};
+  // one calendar axis, earliest on the left; months that no row covers are left out
+  const axis=[...new Set(series.flatMap(x=>x.pts.map(p=>p.month)))].sort(), L=Math.max(1,axis.length);
+  const bars=Math.max(...series.map(x=>x.pts.length))<=1;
   const svg_=d3.select('#cchart').attr('viewBox',`0 0 ${W_} ${H_}`).attr('height',H_); svg_.selectAll('*').remove();
   $('ctip').style.display='none';
   const all=series.flatMap(x=>x.pts.map(p=>p[key])).filter(v=>v!=null);
   if(!all.length){svg_.append('text').attr('x',10).attr('y',30).text('選的期間沒有足夠的資料（每月至少 5 筆）。');return}
-  const bars=L===1, x=d3.scaleBand().domain(d3.range(L)).range([M.l,W_-M.r]).padding(.1), cx=i=>x(i)+x.bandwidth()/2;
+  const x=d3.scaleBand().domain(d3.range(L)).range([M.l,W_-M.r]).padding(.1), cx=i=>x(i)+x.bandwidth()/2;
   let [lo,hi]=d3.extent(all);
   if(isPct){const m=Math.max(Math.abs(lo),Math.abs(hi))||.01;lo=-m;hi=m}
   else if(bars||key==='n'){lo=0}
@@ -652,19 +655,27 @@ function drawCompare(series,dec){
     svg_.append('line').attr('x1',M.l).attr('x2',W_-M.r).attr('y1',y(t)).attr('y2',y(t)).attr('stroke',isPct&&t===0?'#8a93a3':'#e3e7ec');
     svg_.append('text').attr('x',M.l-6).attr('y',y(t)+4).attr('text-anchor','end').text(isPct?(t*100).toFixed(0)+'%':t.toLocaleString('zh-TW'));
   });
-  // one calendar axis when every row starts in the same month of the year, else "month 1, 2, 3"
-  const sameStart=new Set(series.map(s=>s.row.from.slice(5))).size===1, start=+series[0].row.from.slice(5);
-  const every=Math.ceil(L/(W_<600?6:18));
-  d3.range(0,L,every).forEach(i=>svg_.append('text').attr('x',cx(i)).attr('y',H_-8).attr('text-anchor','middle')
-    .text(bars?'':sameStart?((start-1+i)%12+1)+'月':'第'+(i+1)+'月'));
+  if(!bars){
+    const jump=i=>i>0&&prevMonth(axis[i])!==axis[i-1], starts=d3.range(L).filter(i=>i===0||jump(i));
+    let last=-1e9;
+    axis.forEach((m,i)=>{
+      if(jump(i)){const gx=(cx(i-1)+cx(i))/2;svg_.append('line').attr('x1',gx).attr('x2',gx).attr('y1',M.t).attr('y2',H_-M.b+6).attr('stroke','#b9c0ca').attr('stroke-dasharray','4 4')}
+      // label the start of every stretch, then as many months as fit without touching
+      const next=starts.find(k=>k>i), isStart=starts.includes(i);
+      if(cx(i)-last<58||(!isStart&&next!=null&&cx(next)-cx(i)<58))return;
+      svg_.append('text').attr('x',cx(i)).attr('y',H_-8).attr('text-anchor','middle').text(ym(m));last=cx(i);
+    });
+  }
   series.forEach((se,s)=>{
     if(bars){const w=Math.min(60,(W_-M.l-M.r)/series.length*.6), bx=(M.l+W_-M.r)/2+(s-series.length/2)*(w+8), v=se.pts[0]&&se.pts[0][key];
       if(v!=null)svg_.append('rect').attr('x',bx).attr('width',w).attr('y',Math.min(y(v),y(Math.max(lo,0)))).attr('height',Math.abs(y(v)-y(Math.max(lo,0)))).attr('rx',4).attr('fill',se.row.color);
       if(v!=null)svg_.append('text').attr('x',bx+w/2).attr('y',y(Math.max(v,0))-4).attr('text-anchor','middle').text(show(v));
+      if(se.pts[0])svg_.append('text').attr('x',bx+w/2).attr('y',H_-8).attr('text-anchor','middle').text(ym(se.pts[0].month));
       return;
     }
-    svg_.append('path').attr('d',d3.line().defined(p=>p[key]!=null).x((_,i)=>cx(i)).y(p=>y(p[key]))(se.pts)).attr('fill','none').attr('stroke',se.row.color).attr('stroke-width',2);
-    se.pts.forEach((p,i)=>{if(p[key]!=null)svg_.append('circle').attr('cx',cx(i)).attr('cy',y(p[key])).attr('r',L>36?1.8:3.5).attr('fill',se.row.color)});
+    const at=p=>cx(axis.indexOf(p.month));
+    svg_.append('path').attr('d',d3.line().defined(p=>p[key]!=null).x(at).y(p=>y(p[key]))(se.pts)).attr('fill','none').attr('stroke',se.row.color).attr('stroke-width',2);
+    se.pts.forEach(p=>{if(p[key]!=null)svg_.append('circle').attr('cx',at(p)).attr('cy',y(p[key])).attr('r',L>36?1.8:3.5).attr('fill',se.row.color)});
   });
   if(bars)return;
   const cross=svg_.append('line').attr('y1',M.t).attr('y2',H_-M.b).attr('stroke','#8a93a3').style('display','none');
@@ -673,7 +684,7 @@ function drawCompare(series,dec){
       const i=Math.max(0,Math.min(L-1,Math.floor((d3.pointer(e)[0]-M.l)/x.step()))), px=cx(i);
       cross.style('display',null).attr('x1',px).attr('x2',px);
       const t=$('ctip');t.style.display='block';
-      t.innerHTML=series.map(se=>{const p=se.pts[i];return p?`<div><i style="background:${se.row.color}"></i>${areaName(se.row.area)} ${ym(p.month)}　<b>${show(p[key])}</b></div>`:''}).join('');
+      t.innerHTML=`<b>${ym(axis[i])}</b>`+series.map(se=>{const p=se.pts.find(q=>q.month===axis[i]);return p?`<div><i style="background:${se.row.color}"></i>${areaName(se.row.area)}　<b>${show(p[key])}</b></div>`:''}).join('');
       t.style.left=(px>W_/2?px-t.offsetWidth-10:px+10)+'px';
     })
     .on('pointerleave',()=>{cross.style('display','none');$('ctip').style.display='none'});
