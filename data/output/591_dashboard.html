@@ -40,6 +40,7 @@ select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:8
 .handle.r{right:-15px;border-radius:0 7px 7px 0}
 .weekbar .cell.ok.capped{background:#dbe7ff}
 .weekbar .cell.ok.full{background:#6b97f0}
+.weekbar .cell.jan{box-shadow:-2px 0 0 #475569}
 .badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600}
 .badge.capped{background:#fff3d6;color:#8a5a00}
 .badge.full{background:#dff3e4;color:#1e6b3a}
@@ -1095,15 +1096,14 @@ function snapWeek(target,dir){
   if(c==null)c=a.reduce((m,x)=>Math.abs(x-target)<Math.abs(m-target)?x:m,a[0]);
   state.week=c;
 }
-/* The bar shows one year of periods (ISO weeks for 591, months for 實價登錄),
-   or the most recent twelve months when more than one year has data. */
+/* The bar shows the whole timeline, so a selection can cross years, or one year
+   for picking a single week or month precisely. */
 const view={v0:1,span:53};
 const years=()=>[...new Set(availWeeks().map(w=>P()[w-1].year))];
 function cellLeft(w){return `calc(var(--pad) + ${(w-view.v0+0.5)/view.span} * (100% - 2 * var(--pad)))`}
 function fitView(){
-  if(state.year==='recent'){
-    view.span=isDeal()?12:53;
-    view.v0=Math.max(1,P().length-view.span+1);
+  if(state.year==='all'){
+    view.v0=1;view.span=P().length;
   }else{
     const inYear=P().filter(x=>x.year===state.year);
     view.v0=inYear[0].w;view.span=inYear.length;
@@ -1113,41 +1113,52 @@ const inView=w=>w>=view.v0&&w<view.v0+view.span;
 /* Latest complete week for listings; the latest year of months for transactions. */
 function selectLatest(){
   const a=availWeeks().filter(inView); if(!a.length)return;
-  if(isDeal()){state.week=a[0];state.wEnd=a.length>1?a[a.length-1]:null;return}
+  if(isDeal()){
+    const span=state.year==='all'?a.slice(-12):a;
+    state.week=span[0];state.wEnd=span.length>1?span[span.length-1]:null;return;
+  }
   const done=a.filter(w=>!(DS[V().ds].incomplete[w]||[]).length);
   state.week=done.length?done[done.length-1]:a[a.length-1];state.wEnd=null;
 }
 function defaultPeriod(){
   const y=years();
-  state.year=isDeal()&&y.length>1?'recent':y[y.length-1];
+  state.year=y.length>1?'all':y[y.length-1];
   fitView();selectLatest();
+  // transactions open on the latest twelve months
+  const a=availWeeks();
+  if(isDeal()&&state.year==='all'&&a.length){state.week=a[Math.max(0,a.length-12)];state.wEnd=a.length>1?a[a.length-1]:null}
 }
 function buildWeekbar(){
   const y=years();
-  $('year').innerHTML=(y.length>1?'<option value="recent">最近 12 個月</option>':'')+[...y].reverse().map(x=>`<option value="${x}">${x} 年</option>`).join('');
+  $('year').innerHTML=(y.length>1?'<option value="all">全部年份</option>':'')+[...y].reverse().map(x=>`<option value="${x}">${x} 年</option>`).join('');
   $('year').value=state.year;
-  $('barhint').textContent=`按住拖曳可選${isDeal()?'多個月':'多週'}，點一下只看${isDeal()?'該月':'該週'}。`;
+  $('barhint').textContent=`按住拖曳可選${isDeal()?'多個月':'多週'}，點一下只看${isDeal()?'該月':'該週'}。${state.year==='all'?'想精準點選，可在左邊選單一年份放大。':''}`;
   const bar=$('weekbar');bar.querySelectorAll('.cell').forEach(c=>c.remove());
-  const step=`calc((100% - 2 * var(--pad)) / ${view.span} - ${view.span<20?6:2}px)`;
+  const step=`calc((100% - 2 * var(--pad)) / ${view.span} - ${view.span<20?6:view.span>80?1:2}px)`;
   const shown=P().slice(view.v0-1,view.v0-1+view.span);
   shown.forEach(wk=>{
     const d=document.createElement('div');
-    d.className='cell'+(isAvail(wk.w)?' ok '+DS[V().ds].modes[wk.w]:'');
+    d.className='cell'+(isAvail(wk.w)?' ok '+DS[V().ds].modes[wk.w]:'')+(state.year==='all'&&isDeal()&&wk.month===1&&wk.w>1?' jan':'');
     d.style.left=cellLeft(wk.w);d.style.width=step;
     d.title=isDeal()?`${wk.year} 年 ${wk.month} 月`:`${wk.year} 第 ${wk.week} 週（${md(wk.start)}–${md(wk.end)}）${isAvail(wk.w)?'':' · 無資料或資料不完整'}`;
     bar.insertBefore(d,$('band'));
   });
   const mo=$('months');mo.innerHTML='';
+  const every=$('weekbar').clientWidth<700?2:1;
   shown.forEach(wk=>{
-    let m=wk.month;
-    if(!isDeal()){const end=new Date(wk.end+'T00:00:00Z');if(end.getUTCDate()>7)return;m=end.getUTCMonth()+1}
-    const s=document.createElement('span');s.textContent=state.year==='recent'&&m===1?`${wk.year+(isDeal()?0:1)}年`:m+'月';
+    let m=wk.month, y=wk.year;
+    if(!isDeal()){const end=new Date(wk.end+'T00:00:00Z');if(end.getUTCDate()>7)return;m=end.getUTCMonth()+1;y=end.getUTCFullYear()}
+    if(state.year==='all'&&(m!==1||y%every))return;
+    const s=document.createElement('span');s.textContent=state.year==='all'?y:m+'月';
     s.style.left=cellLeft(wk.w).replace(/var\(--pad\)/g,'22px');mo.appendChild(s);
   });
 }
 $('year').addEventListener('change',e=>{
-  state.year=e.target.value==='recent'?'recent':+e.target.value;
-  fitView();selectLatest();buildWeekbar();render();
+  state.year=e.target.value==='all'?'all':+e.target.value;
+  fitView();
+  // keep the current selection when it is still on screen
+  if(!inView(state.week)||!inView(selEnd()))selectLatest();
+  buildWeekbar();render();
 });
 const selEnd=()=>state.wEnd??state.week;
 function nearestAvail(w){const inside=availWeeks().filter(inView), a=inside.length?inside:availWeeks();return a.reduce((m,x)=>Math.abs(x-w)<Math.abs(m-w)?x:m,a[0])}
