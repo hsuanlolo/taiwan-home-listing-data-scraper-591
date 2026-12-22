@@ -57,6 +57,8 @@ select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:8
 .tbar select{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
 .tbar select:disabled{color:#9aa3af;background:#f3f4f6}
 .seg button:disabled{color:#b6bcc6;background:#f3f4f6;cursor:not-allowed}
+.town.dim{filter:grayscale(1);opacity:.3}
+.town.dim.hl{opacity:.7}
 .hint{color:var(--muted);font-size:13px;padding:8px 2px}
 .months{position:relative;height:18px;color:var(--muted);font-size:12px}
 .months span{position:absolute;transform:translateX(-50%);white-space:nowrap}
@@ -406,6 +408,8 @@ function render(){
     if(!SIXSET.has(f.properties.COUNTYNAME))return OTHER;
     return color(keyOf(f))||NODATA;
   });
+  // fade the cities that are not selected so their colours don't compete
+  towns.classed('dim',f=>state.city!=='全部'&&SIXSET.has(f.properties.COUNTYNAME)&&f.properties.COUNTYNAME!==state.city);
   renderLegend(cur); renderSummary(cur,inc); renderTable(cur); renderDrill();
   const wl=DATA.weeks[ws[ws.length-1]-1], w0=DATA.weeks[w-1], mode=curMode();
   const cut=state.wEnd!=null&&availWeeks().some(x=>x>=state.week&&x<=state.wEnd&&!ws.includes(x))?'（區間含舊樣本週與完整資料週，兩者不能混算，只採計週數較多的那一種）':'';
