@@ -59,6 +59,13 @@ select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:8
 .seg button:disabled{color:#b6bcc6;background:#f3f4f6;cursor:not-allowed}
 .town.dim{filter:grayscale(1);opacity:.3}
 .town.dim.hl{opacity:.7}
+.hlegend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:8px 0;font-size:12.5px}
+.hlegend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+#histwrap{position:relative}
+#hist{display:block;width:100%}
+#hist text{fill:var(--muted);font-size:11.5px}
+#htip{position:absolute;top:6px;pointer-events:none;display:none;background:#fff;border:1px solid #cfd6de;border-radius:8px;padding:6px 10px;font-size:12px;white-space:nowrap;box-shadow:0 4px 14px rgba(20,30,50,.15)}
+#htip i{display:inline-block;width:10px;height:3px;margin-right:6px;vertical-align:middle}
 .hint{color:var(--muted);font-size:13px;padding:8px 2px}
 .months{position:relative;height:18px;color:var(--muted);font-size:12px}
 .months span{position:absolute;transform:translateX(-50%);white-space:nowrap}
@@ -159,6 +166,14 @@ td.key{font-weight:600}
     <div class="panel" id="summary"></div>
   </div>
 
+  <div class="card" id="histcard">
+    <b id="htitle">歷年成交單價</b>
+    <div class="sub" id="hsub"></div>
+    <div id="hlegend" class="hlegend"></div>
+    <div id="histwrap"><svg id="hist"></svg><div id="htip"></div></div>
+    <details><summary class="sub">看逐年數字</summary><div class="tablewrap" id="htable"></div></details>
+  </div>
+
   <div class="card" id="drillcard">
     <div class="row" style="justify-content:space-between">
       <b id="dtitle">路段與社區</b>
@@ -181,6 +196,8 @@ td.key{font-weight:600}
     <div class="tablewrap" style="margin-top:10px"><table id="tbl"></table></div>
     <ul class="foot">
       <li>地圖預設用「每坪單價」中位數、並和所屬縣市的中位水準比較（黃色為該市一般水準，紅色比它貴，綠色比它便宜；縣市可複選，切到「所選縣市合併相對」會改把所選縣市的區放在一起比：黃色是合併中位數，顏色從最便宜的區拉到最貴的區，最貴的一端延伸到紫色；縣市水準是該市各區中位數依戶數加權的中位數）。不同縣市的同一個顏色不代表同樣的價格，要跨市比價請切到「六都統一」。增長率是和前一段相同週數比較，單週容易跳動，建議選多週看。中古屋為萬元/坪，租屋為每坪每月租金（元），新建案為開價區間中點（萬元/坪）。總價與月租放在資訊框和表格當參考。</li>
+      <li>實價登錄是成交價，來源為內政部不動產成交案件實際資訊（政府資料開放授權條款第 1 版）。表格和資訊框的成交值取所選週所在月份往前 6 個月，超過最新資料月份時取最新的 6 個月。中古屋對應買賣，新建案對應預售屋（已排除解約），租屋對應租賃。只計住宅類建物，排除親友等特殊關係、政府標讓售、僅車位等交易，單價採官方欄位。</li>
+      <li>「開價比成交」是 591 開價中位數除以成交中位數再減 1。兩邊的物件組合（屋齡、坪數、類型）和時間不同，只能當作大致的價差參考。淺藍週的 591 樣本偏向最新刊登，差距更需要保留看待。</li>
       <li>深藍週是完整資料：每個縣市抓取全部刊登，區、路段、社區的數字代表整個市場。淺藍週是早期的樣本：每縣市只抓到最新刊登的 1,800 筆（約為中古屋全量的 4%），偏向新刊登的物件，水準與完整資料週不同，所以兩段之間的「較前期」不計算。</li>
       <li>樣本少於門檻（中古屋、租屋 5 筆；新建案 3 個開價建案）的區不上色。某縣市當週抓取不完整時，整個縣市標示為資料不完整，不用殘缺資料計算。路段與社區排行預設只列 10 筆以上，5–9 筆需勾選才顯示。</li>
       <li>中古屋與租屋已排除車位。平均數容易受極端值影響，建議以中位數為準；區級樣本小時，單週中位數仍會有波動。新建案僅計算以「萬/坪」開價的建案，價格待定或以「萬/戶」開價者不計入中位數。</li>
@@ -391,6 +408,68 @@ function syncMetricUI(){
 $('metric').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.disabled){state.metric=b.dataset.m;render()}});
 $('scale').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.disabled){state.scale=b.dataset.s;render()}});
 
+/* ---------- 實價登錄 (actual transaction prices) ---------- */
+const LVR=DATA.lvr;
+const CITY_COLOR={'台北市':'#257de0','新北市':'#f47230','桃園市':'#00b894','台中市':'#f2a600','台南市':'#ee7fac','高雄市':'#008a17'};
+const ym=m=>m.replace('-','/');
+/* Trailing window that ends in the month of the last selected week, or the newest month available. */
+function lvrWindow(){
+  if(!LVR)return null;
+  const ws=rangeWeeks(), want=DATA.weeks[ws[ws.length-1]-1].end.slice(0,7), months=Object.keys(LVR.windows).sort();
+  const m=[...months].reverse().find(x=>x<=want)||months[0];
+  const [y,mo]=m.split('-').map(Number), d=new Date(Date.UTC(y,mo-LVR.windowMonths,1));
+  const ds=V().ds, block=LVR.windows[m][ds];
+  return{data:ds==='rent'?block[state.rentType]||{}:block, range:`${ym(d.toISOString().slice(0,7))}–${ym(m)}`};
+}
+function deal(win,key){const r=win&&win.data[key];return r?{n:r[0],unit:r[1],total:r[2]}:null}
+const gapOf=(o,d)=>o&&d&&d.n>=5&&d.unit&&o[V().med]!=null&&sz(o)>=V().minN?o[V().med]/d.unit-1:null;
+function histSeries(){
+  const H=LVR.history[V().ds], out=[];
+  const add=(key,name,color)=>{const e=H[key];if(e)out.push({name,color,v:e.unit.map((u,i)=>e.n[i]>=5?u:null)})};
+  if(state.sel){const [c,d]=state.sel.split('|');add(state.sel,c+' '+d,'#191919');add(c+'|',c+' 全市',CITY_COLOR[c])}
+  else (state.cities.length?state.cities:SIX).forEach(c=>add(c+'|',c,CITY_COLOR[c]));
+  return out;
+}
+let histKey='';
+function renderHistory(force){
+  if(!LVR){$('histcard').hidden=true;return}
+  const v=V(), key=[v.ds,state.sel,state.cities.join(),$('histwrap').clientWidth].join('|');
+  if(!force&&key===histKey)return;
+  histKey=key;
+  const series=histSeries(), Q=LVR.quarters, W_=$('histwrap').clientWidth, H_=300, M={l:48,r:12,t:10,b:24};
+  const what=v.ds==='rent'?'每坪月租（元）':'單價（萬元/坪）';
+  $('htitle').textContent=`歷年成交${what}中位數 · ${v.ds==='resale'?'中古屋（買賣）':v.ds==='newdev'?'預售屋':'租賃'}`;
+  $('hsub').textContent=`內政部實價登錄，每季一點，${Q[0]} 到 ${Q[Q.length-1]}。最後一季還在登錄中，筆數偏少。點地圖上的區可以看該區走勢。${v.ds==='rent'?'這張圖不分房型。':''}`;
+  $('hlegend').innerHTML=series.map(x=>`<span><i style="background:${x.color}"></i>${x.name}</span>`).join('');
+  const all=series.flatMap(x=>x.v).filter(x=>x!=null), svg_=d3.select('#hist').attr('viewBox',`0 0 ${W_} ${H_}`).attr('height',H_);
+  svg_.selectAll('*').remove();
+  if(!all.length){svg_.append('text').attr('x',10).attr('y',30).text('這個區的成交筆數不足，無法畫走勢。');$('htable').innerHTML='';return}
+  const x=d3.scalePoint().domain(Q).range([M.l,W_-M.r]), y=d3.scaleLinear().domain([0,d3.max(all)*1.05]).nice().range([H_-M.b,M.t]);
+  y.ticks(5).forEach(t=>{
+    svg_.append('line').attr('x1',M.l).attr('x2',W_-M.r).attr('y1',y(t)).attr('y2',y(t)).attr('stroke','#e3e7ec');
+    svg_.append('text').attr('x',M.l-6).attr('y',y(t)+4).attr('text-anchor','end').text(t.toLocaleString('zh-TW'));
+  });
+  const step=W_<600?3:1;
+  Q.filter(q=>q.endsWith('Q1')).filter((_,i)=>i%step===0).forEach(q=>svg_.append('text').attr('x',x(q)).attr('y',H_-6).attr('text-anchor','middle').text(q.slice(0,4)));
+  const line=d3.line().defined(d=>d!=null).x((_,i)=>x(Q[i])).y(d=>y(d));
+  series.forEach(se=>svg_.append('path').attr('d',line(se.v)).attr('fill','none').attr('stroke',se.color).attr('stroke-width',2));
+  const cross=svg_.append('line').attr('y1',M.t).attr('y2',H_-M.b).attr('stroke','#8a93a3').style('display','none');
+  const dec=v.ds==='rent'?0:1, fmt=u=>u==null?'–':u.toLocaleString('zh-TW',{maximumFractionDigits:dec,minimumFractionDigits:dec});
+  svg_.append('rect').attr('x',M.l).attr('y',0).attr('width',Math.max(0,W_-M.l-M.r)).attr('height',H_).attr('fill','transparent')
+    .on('pointermove',e=>{
+      const i=Math.max(0,Math.min(Q.length-1,Math.round((d3.pointer(e)[0]-M.l)/x.step()))), px=x(Q[i]);
+      cross.style('display',null).attr('x1',px).attr('x2',px);
+      const t=$('htip');t.style.display='block';
+      t.innerHTML=`<b>${Q[i]}</b>`+series.map(se=>`<div><i style="background:${se.color}"></i>${se.name} ${fmt(se.v[i])}</div>`).join('');
+      t.style.left=(px>W_/2?px-t.offsetWidth-10:px+10)+'px';
+    })
+    .on('pointerleave',()=>{cross.style('display','none');$('htip').style.display='none'});
+  // yearly view: the median of that year's quarterly medians
+  const years=[...new Set(Q.map(q=>q.slice(0,4)))];
+  $('htable').innerHTML='<table><thead><tr class="h"><th class="l" style="top:0">年</th>'+series.map(se=>`<th style="top:0">${se.name}</th>`).join('')+'</tr></thead><tbody>'+
+    years.reverse().map(yr=>`<tr><td class="l">${yr}</td>`+series.map(se=>`<td>${fmt(d3.median(se.v.filter((u,i)=>u!=null&&Q[i].startsWith(yr)))??null)}</td>`).join('')+'</tr>').join('')+'</tbody></table>';
+}
+
 /* ---------- formatting ---------- */
 const nf=(v,d=0)=>{if(v==null)return '–';if(isRange())d=2;return v.toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d})};
 const md=s=>{const d=new Date(s+'T00:00:00');return (d.getMonth()+1)+'/'+String(d.getDate()).padStart(2,'0')};
@@ -439,7 +518,7 @@ function render(){
   });
   // fade the cities that are not selected so their colours don't compete
   towns.classed('dim',f=>SIXSET.has(f.properties.COUNTYNAME)&&!picked(f.properties.COUNTYNAME));
-  renderLegend(cur); renderSummary(cur,inc); renderTable(cur); renderDrill();
+  renderLegend(cur); renderSummary(cur,inc); renderTable(cur); renderDrill(); renderHistory();
   const wl=DATA.weeks[ws[ws.length-1]-1], w0=DATA.weeks[w-1], mode=curMode();
   const cut=state.wEnd!=null&&availWeeks().some(x=>x>=state.week&&x<=state.wEnd&&!ws.includes(x))?'（區間含舊樣本週與完整資料週，兩者不能混算，只採計週數較多的那一種）':'';
   $('wk').innerHTML=`${DATA.year} ${weekLabel(ws)} <span class="badge ${mode}">${mode==='full'?'完整資料':'舊樣本週'}</span>`;
@@ -510,12 +589,19 @@ let rowsCache=[];
 function renderTable(cur){
   const v=V(), prev=prevMapR(), C=cols(), base=baseFor(cur,v.med);
   const at=C.findIndex(c=>c.k==='chg'); C.splice(at+1,0,{k:'rel',t:state.scale==='group'?'相對所選中位':'相對縣市中位',pct:1});
+  const win=lvrWindow();
+  if(win){
+    const sale=v.ds!=='rent', first=C.findIndex((c,i)=>c.g&&c.g!=='價格'&&i>2);
+    C.splice(first,0,{k:'dn',t:'成交筆數',g:`實價登錄成交（${win.range}）`},{k:'dUnit',t:sale?'成交單價中位數（萬/坪）':'成交每坪租金中位數（元）',d:sale?1:0},
+      {k:'gap',t:'開價比成交',pct:1},{k:'dTotal',t:sale?'成交總價中位數（萬）':'成交月租中位數（元）',d:0});
+  }
   let rows=[];
   cur.forEach((o,k)=>{
     const [city,dist]=k.split('|'); if(!picked(city))return; if(state.dist&&dist!==state.dist)return;
     const p=prev&&prev.get(k); const chg=(p&&p[v.med]&&o[v.med]!=null&&sz(p)>=v.minN&&sz(o)>=v.minN)?o[v.med]/p[v.med]-1:null;
     const rel=base[city]&&o[v.med]!=null&&sz(o)>=v.minN?o[v.med]/base[city]-1:null;
-    rows.push({...o,city,dist,chg,rel,key:k});
+    const d=deal(win,k);
+    rows.push({...o,city,dist,chg,rel,key:k,dn:d?d.n:null,dUnit:d&&d.n>=5?d.unit:null,dTotal:d&&d.n>=5?d.total:null,gap:gapOf(o,d)});
   });
   const sk=state.sort||{k:v.med,dir:-1};
   const col=C.find(c=>c.k===sk.k)||{k:v.med};
@@ -590,7 +676,10 @@ function tipHtml(f){
     kv([['建案狀態',`新成屋 ${o.done} · 預售/待確認 ${o.pre}`],
         ['提供房型（案）',`1房 ${o.r1} · 2房 ${o.r2} · 3房 ${o.r3} · 4房 ${o.r4} · 5房+ ${o.r5}`]]);
   }
-  return head+body+relLine+low;
+  const win=lvrWindow(), d=deal(win,k), gap=gapOf(o,d);
+  const dealLine=!win?'':`<div style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px">實價登錄 ${win.range}<br>`+
+    (d&&d.n>=5?`成交中位 <b>${nf(d.unit,v.dec)}</b> ${v.unit} · ${d.n.toLocaleString('zh-TW')} 筆<br>開價比成交 <span class="${pctCls(gap)}">${pct(gap)}</span>`:'成交筆數不足 5 筆')+'</div>';
+  return head+body+relLine+low+dealLine;
 }
 function moveTip(e){
   const pad=14,w=tip.offsetWidth,h=tip.offsetHeight;
@@ -641,6 +730,7 @@ function subTable(rows,distMed,allowLow){
 function renderDrill(){
   const v=V(), el=$('drill');
   towns.classed('sel',f=>keyOf(f)===state.sel);
+  renderHistory();
   if(!state.sel){$('dtitle').textContent='路段與社區';el.innerHTML='<div class="hint">點地圖上的區（或下方表格的列），這裡會列出該區各路段與社區的單價排行。</div>';return}
   const [city,dist]=state.sel.split('|');
   $('dtitle').textContent=`${city} ${dist} · 路段與社區單價排行`;

@@ -1,0 +1,50 @@
+name: Monthly actual-price update
+
+on:
+  schedule:
+    - cron: "0 3 2 * *"   # 2nd of every month, 11:00 Taiwan time
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: monthly-lvr
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - run: pip install -r requirements.txt
+
+      # The runner starts empty, so every run fetches the full history again and
+      # de-duplicates from scratch. Corrections published by the ministry are picked up.
+      - name: Download 實價登錄 open data
+        run: python src/lvr_download.py
+
+      - name: Clean, de-duplicate and aggregate
+        run: python src/lvr_aggregate.py
+
+      - name: Commit statistics and dashboard
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git pull --rebase --autostash origin "${GITHUB_REF_NAME}"
+          python src/build_dashboard.py
+          git add data/lvr_stats data/output/591_dashboard.html
+          if git diff --cached --quiet; then
+            echo "Nothing to commit"
+          else
+            git commit -m "chore: monthly actual-price stats and dashboard"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            git push
+          fi

@@ -195,3 +195,13 @@ crontab -e
 2. Run `pip install -r requirements.txt`
 3. Existing `data/raw/` snapshots carry over — `process_weekly.py` reads all historical snapshots for trend analysis
 4. Adjust `config.yaml` paths if needed
+
+## 實價登錄成交資料
+
+Dashboard 併排顯示 591 開價和內政部實價登錄成交價（中古屋對應買賣、新建案對應預售屋、租屋對應租賃），並有 2014 年起的逐季走勢。
+
+- `src/lvr_download.py` 下載季度檔，以及還沒出季度檔期間的各批次（每月 1、11、21 日發布）到 `data/raw/lvr/`（不進 git）。
+- `src/lvr_aggregate.py` 篩六都、清理、以 `編號` 去重，只輸出統計值到 `data/lvr_stats/lvr.json`。
+- `.github/workflows/monthly-lvr.yml` 每月 2 日台灣時間 11:00 自動執行。
+
+資料來源：內政部不動產成交案件實際資訊，依政府資料開放授權條款第 1 版使用。

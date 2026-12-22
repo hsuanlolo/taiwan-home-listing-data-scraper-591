@@ -3,7 +3,7 @@ name: Publish dashboard
 on:
   # Commits made by the scrape workflow do not fire "push", so also run when it finishes.
   workflow_run:
-    workflows: ["Weekly 591 Scrape"]
+    workflows: ["Weekly 591 Scrape", "Monthly actual-price update"]
     types: [completed]
   push:
     branches: [main]

@@ -87,6 +87,8 @@ def main():
 
     payload = {"year": YEAR, "weeks": weeks, "rentTypes": RENT_TYPES, "datasets": datasets,
                "generated": dt.date.today().isoformat()}
+    lvr = ROOT / "data" / "lvr_stats" / "lvr.json"
+    payload["lvr"] = json.loads(lvr.read_text(encoding="utf-8")) if lvr.exists() else None
 
     tpl = (SRC / "dashboard_template.html").read_text(encoding="utf-8")
     vendor = SRC / "vendor"
