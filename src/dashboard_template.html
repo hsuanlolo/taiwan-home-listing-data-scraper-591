@@ -231,7 +231,8 @@ function rangeWeeks(){
   if(state.wEnd==null)return [state.week];
   let ws=a.filter(x=>x>=state.week&&x<=state.wEnd);
   if(!ws.length)return [state.week];
-  const modes=DS[V().ds].modes, m=modes[ws[ws.length-1]];
+  const modes=DS[V().ds].modes, nFull=ws.filter(x=>modes[x]==='full').length;
+  const m=nFull*2>ws.length?'full':nFull*2<ws.length?'capped':modes[ws[ws.length-1]];
   return ws.filter(x=>modes[x]===m);
 }
 const isRange=()=>rangeWeeks().length>1;
@@ -248,8 +249,10 @@ function combine(list,fields){
     for(const r of list)if(r[f]!=null&&r.n>0){sw+=r.n;sv+=r[f]*r.n}
     o[f]=sw?r2(sv/sw):null;
   }
+  o.nmax=Math.max(...list.map(r=>r.n||0));
   return o;
 }
+const sz=o=>o.nmax??o.n;
 const mapsCache=new Map();
 function mapForWeeks(ws){
   const v=V();
@@ -331,11 +334,11 @@ function render(){
   towns.attr('fill',f=>{
     if(!SIXSET.has(f.properties.COUNTYNAME))return OTHER;
     const o=cur.get(keyOf(f));
-    return(!o||o.n<v.minN||o[v.med]==null)?NODATA:color(o[v.med]);
+    return(!o||sz(o)<v.minN||o[v.med]==null)?NODATA:color(o[v.med]);
   });
   renderLegend(); renderSummary(cur,inc); renderTable(cur); renderDrill();
   const wl=DATA.weeks[ws[ws.length-1]-1], w0=DATA.weeks[w-1], mode=curMode();
-  const cut=state.wEnd!=null&&state.wEnd>ws[ws.length-1]&&ws.length>0&&!ws.includes(state.wEnd)?'（區間含不同資料型態，只採計與最後一週相同的週）':'';
+  const cut=state.wEnd!=null&&availWeeks().some(x=>x>=state.week&&x<=state.wEnd&&!ws.includes(x))?'（區間含舊樣本週與完整資料週，兩者不能混算，只採計週數較多的那一種）':'';
   $('wk').innerHTML=`${DATA.year} ${weekLabel(ws)} <span class="badge ${mode}">${mode==='full'?'完整資料':'舊樣本週'}</span>`;
   $('wkdates').textContent=ws.length===1?`${md(w0.start)} – ${md(w0.end)} · 資料日期 ${md(DS[v.ds].dates[w])}`:
     `${md(w0.start)} – ${md(wl.end)} · 多週合併：中位數與平均為各週依戶數加權平均，戶數為每週平均${cut}`;
@@ -353,7 +356,7 @@ function renderLegend(){
 }
 function renderSummary(cur,inc){
   const v=V(); let n=0,d=0;
-  cur.forEach(o=>{n+=v.ds==='newdev'?o.nAll:o.n;if(o.n>=v.minN)d++});
+  cur.forEach(o=>{n+=v.ds==='newdev'?o.nAll:o.n;if(sz(o)>=v.minN)d++});
   $('summary').innerHTML=`<b>${isRange()?'區間概況':'本週概況'}</b><div>有上色的區：${d} 個</div><div>${v.ds==='newdev'?'建案':'物件'}數${isRange()?'（每週平均）':''}：${nf(n)}</div>`+
     (curMode()==='capped'?`<div class="warn">這週只有各縣市最新 1,800 筆樣本</div>`:'')+
     (inc.length?`<div class="warn">資料不完整：${inc.join('、')}</div>`:'');
@@ -384,7 +387,7 @@ function renderTable(cur){
   let rows=[];
   cur.forEach((o,k)=>{
     const [city,dist]=k.split('|'); if(state.city!=='全部'&&city!==state.city)return; if(state.dist&&dist!==state.dist)return;
-    const p=prev&&prev.get(k); const chg=(p&&p[v.med]&&o[v.med]!=null&&p.n>=v.minN&&o.n>=v.minN)?o[v.med]/p[v.med]-1:null;
+    const p=prev&&prev.get(k); const chg=(p&&p[v.med]&&o[v.med]!=null&&sz(p)>=v.minN&&sz(o)>=v.minN)?o[v.med]/p[v.med]-1:null;
     rows.push({...o,city,dist,chg,key:k});
   });
   const sk=state.sort||{k:v.med,dir:-1};
@@ -400,7 +403,7 @@ function renderTable(cur){
   let h='<thead><tr class="g">'+groups.map(g=>`<th colspan="${g.n}">${g.t}</th>`).join('')+'</tr><tr class="h">'+
     C.map(c=>`<th class="${c.l?'l ':''}${sk.k===c.k?'on':''}" data-k="${c.k}" data-dir="${sk.dir<0?'▼':'▲'}">${c.t}</th>`).join('')+'</tr></thead><tbody>';
   for(const r of rows){
-    const low=r.n<v.minN;
+    const low=sz(r)<v.minN;
     h+=`<tr data-key="${r.key}">`+C.map(c=>{
       const val=r[c.k];
       if(c.str)return `<td class="l ${c.k==='dist'?'key':''}">${val}</td>`;
@@ -436,8 +439,8 @@ function tipHtml(f){
     return head+`<div>${inc?'這個縣市本週抓取不完整，沒有計算。':'本週沒有這個區的資料。'}</div>`;
   }
   const prev=prevMapR(), p=prev&&prev.get(k);
-  const chg=(p&&p[v.med]&&o[v.med]!=null&&p.n>=v.minN&&o.n>=v.minN)?o[v.med]/p[v.med]-1:null;
-  const low=o.n<v.minN?`<div style="color:#b45309">樣本不足（n&lt;${v.minN}），地圖不上色</div>`:'';
+  const chg=(p&&p[v.med]&&o[v.med]!=null&&sz(p)>=v.minN&&sz(o)>=v.minN)?o[v.med]/p[v.med]-1:null;
+  const low=sz(o)<v.minN?`<div style="color:#b45309">樣本不足（n&lt;${v.minN}），地圖不上色</div>`:'';
   const kv=(a)=>'<div class="kv">'+a.map(([x,y])=>`<div>${x}</div><div>${y}</div>`).join('')+'</div>';
   let body='';
   if(v.ds==='resale'){
@@ -499,11 +502,11 @@ function subRows(kind,key){
 function subTable(rows,distMed,allowLow){
   const v=V(), mk=v.ds==='rent'?['medPing','meanPing','med']:['medUnit','meanUnit','medTotal'];
   const unitD=v.dec, totLabel=v.ds==='rent'?'月租中位數（元）':'總價中位數（萬）';
-  rows=rows.filter(r=>r.n>=(allowLow?5:10)&&r[mk[0]]!=null).sort((a,b)=>b[mk[0]]-a[mk[0]]);
+  rows=rows.filter(r=>sz(r)>=(allowLow?5:10)&&r[mk[0]]!=null).sort((a,b)=>b[mk[0]]-a[mk[0]]);
   if(!rows.length)return '<div class="hint">沒有達到樣本門檻的項目。</div>';
   return `<div class="subtbl"><table><thead><tr class="h"><th class="l">名稱</th><th>戶數</th><th>單價中位數（${v.unit}）</th><th>單價平均</th><th>${totLabel}</th><th>相對全區</th></tr></thead><tbody>`+
     rows.map(r=>{const rel=distMed?r[mk[0]]/distMed-1:null;
-      return `<tr><td class="l" title="${r.name}">${r.name}</td><td class="${r.n<10?'low':''}">${nf(r.n)}</td><td>${nf(r[mk[0]],unitD)}</td><td>${nf(r[mk[1]],unitD)}</td><td>${nf(r[mk[2]],0)}</td><td class="${pctCls(rel)}">${pct(rel)}</td></tr>`}).join('')+
+      return `<tr><td class="l" title="${r.name}">${r.name}</td><td class="${sz(r)<10?'low':''}">${nf(r.n)}</td><td>${nf(r[mk[0]],unitD)}</td><td>${nf(r[mk[1]],unitD)}</td><td>${nf(r[mk[2]],0)}</td><td class="${pctCls(rel)}">${pct(rel)}</td></tr>`}).join('')+
     '</tbody></table></div>';
 }
 function renderDrill(){
@@ -520,8 +523,8 @@ function renderDrill(){
   if(!roads){el.innerHTML='<div class="hint">這一週沒有路段與社區資料。</div>';return}
   const low=$('lowsample').checked, dm=o?o[v.med]:null;
   el.innerHTML=`<div class="sub" style="margin-top:6px">全區單價中位數 ${nf(dm,v.dec)} ${v.unit} · ${o?nf(o.n):0} 戶。「相對全區」是該路段或社區比全區中位數高（紅）或低（綠）多少。</div>
-  <div class="drillgrid"><div><h5>路段（${roads.filter(r=>r.n>=10).length} 個達 10 筆）</h5>${subTable(roads,dm,low)}</div>
-  <div><h5>社區（${comms.filter(r=>r.n>=10).length} 個達 10 筆）</h5>${subTable(comms,dm,low)}</div></div>`;
+  <div class="drillgrid"><div><h5>路段（${roads.filter(r=>sz(r)>=10).length} 個達 10 筆）</h5>${subTable(roads,dm,low)}</div>
+  <div><h5>社區（${comms.filter(r=>sz(r)>=10).length} 個達 10 筆）</h5>${subTable(comms,dm,low)}</div></div>`;
 }
 $('lowsample').addEventListener('change',renderDrill);
 towns.filter(f=>SIXSET.has(f.properties.COUNTYNAME)).on('click',(e,f)=>{state.sel=keyOf(f);renderDrill();$('drillcard').scrollIntoView({behavior:'smooth',block:'nearest'})});
