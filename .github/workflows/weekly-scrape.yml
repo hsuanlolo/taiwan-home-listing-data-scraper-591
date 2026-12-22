@@ -46,8 +46,9 @@ jobs:
       matrix: ${{ fromJSON(needs.prep.outputs.matrix) }}
     env:
       SCRAPE_DATE: ${{ needs.prep.outputs.date }}
-      # 591 reshuffles its ranking between requests; a second walk recovers listings the first one missed
-      SCRAPE_PASSES: ${{ matrix.dataset == 'resales' && '3' || '1' }}
+      # 591 reshuffles its ranking between requests, so one walk misses some listings.
+      # Every dataset gets the same rule: up to 3 walks, merged, stopping early at 99%.
+      SCRAPE_PASSES: "3"
     steps:
       - uses: actions/checkout@v4
         with:
