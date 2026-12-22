@@ -22,6 +22,10 @@ rental:
 
 # Sale API: bff-house.591.com.tw/v1/web/sale/list
 sale:
+  # Cities above 60,000 listings are walked per district (ordered by size, largest first)
+  sections:
+    3: [50, 46, 26, 38, 34, 43, 44, 27, 40, 39, 37, 41, 42, 47, 48, 49, 45, 51, 20, 28, 21, 30, 52, 29, 33]
+    8: [103, 104, 105, 106, 102, 100, 101, 107, 120, 109, 116, 122, 99, 123, 121, 110, 117, 108, 118, 98, 111, 119, 124, 115, 113, 125, 112, 126]
   api_base: "https://bff-house.591.com.tw"
   api_path: "/v1/web/sale/list"
   referer: "https://sale.591.com.tw/"

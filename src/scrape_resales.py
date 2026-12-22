@@ -44,18 +44,47 @@ ROOT = Path(__file__).resolve().parent.parent
 def scrape_city(client, cfg, region_id, city_name, logger):
     """Scrape all resale listings for one city (every page, resumable)."""
     r = cfg["sale"]
-    return paginate_city(
-        client, logger, tag="resales", city_name=city_name, region_id=region_id, api=r,
-        make_params=lambda i, total: {
-            "type": 2, "shType": "list", "regionid": region_id,
-            "firstRow": i * r["items_per_page"], "totalRows": total,
-        },
-        items_of=lambda inner: inner.get("house_list", inner.get("items", [])),
-        id_of=lambda it: it.get("houseid"),
-        # promoted new-development ads are embedded in sale results; skip them
-        keep=lambda it: not (it.get("is_newhouse") or str(it.get("type")) == "8"),
-        page_size=r["items_per_page"], max_pages=r["max_pages"],
-    )
+
+    def walk(tag, extra):
+        return paginate_city(
+            client, logger, tag=tag, city_name=city_name, region_id=region_id, api=r,
+            make_params=lambda i, total: {
+                "type": 2, "shType": "list", "regionid": region_id, **extra,
+                "firstRow": i * r["items_per_page"], "totalRows": total,
+            },
+            items_of=lambda inner: inner.get("house_list", inner.get("items", [])),
+            id_of=lambda it: it.get("houseid"),
+            # promoted new-development ads are embedded in sale results; skip them
+            keep=lambda it: not (it.get("is_newhouse") or str(it.get("type")) == "8"),
+            page_size=r["items_per_page"], max_pages=r["max_pages"],
+        )
+
+    sections = r.get("sections", {}).get(region_id)
+    if not sections:
+        return walk("resales", {})
+
+    # 591 returns nothing past offset 60,000, so very large cities are walked district
+    # by district. Parallel shards split the district list, not the pages.
+    shard = os.environ.get("SCRAPE_SHARD", "0/1")
+    k, n = (int(x) for x in shard.split("/"))
+    city_total = int((client.get_json(
+        r["api_base"], r["api_path"],
+        params={"type": 2, "shType": "list", "regionid": region_id, "firstRow": 0, "totalRows": 0},
+        referer=r["referer"], origin=r["origin"]).get("data") or {}).get("total") or 0)
+    items, seen, missed, aborted = [], set(), [], False
+    os.environ["SCRAPE_SHARD"] = "0/1"
+    try:
+        for sec in sections[k::n]:
+            got, st = walk(f"resales_sec{sec}", {"section": sec})
+            missed += st["missed"]
+            aborted = aborted or st["aborted"]
+            for it in got:
+                if it.get("houseid") not in seen:
+                    seen.add(it.get("houseid"))
+                    items.append(it)
+    finally:
+        os.environ["SCRAPE_SHARD"] = shard
+    return items, {"total": city_total, "got": len(items), "missed": missed, "aborted": aborted}
 
 
 def normalize_resale(item: dict) -> dict:
