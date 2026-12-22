@@ -33,7 +33,7 @@ LAND_TYPES = ["全部", "住宅", "商業", "工業", "農業", "非都市", "�
 ZONES = {"住": "住宅", "商": "商業", "工": "工業", "農": "農業"}
 VARIANTS = {"rent": RENT_TYPES, "land": LAND_TYPES}
 # remarks that mean the price is not a normal market price
-SPECIAL = r"親友|特殊關係|員工|共有人|政府|拍賣|債權|債務|瑕疵|凶|急買|急賣|僅車位|毛胚"
+SPECIAL = r"親友|特殊關係|親等|父子|父女|母子|母女|兄弟|姊妹|夫妻|員工|共有人|政府|拍賣|債權|債務|瑕疵|凶|急買|急賣|僅車位|毛胚"
 
 
 def sources():
@@ -110,7 +110,9 @@ def clean(kind, df):
         keep &= df["主要用途"].fillna("").str.contains(COMMERCIAL) if kind == "commercial" else form.str.contains(HOMES)
     if kind == "resale":
         # new homes handed over years after their pre-sale contract are not second-hand sales
-        keep &= ~note.str.contains("預售")
+        keep &= ~note.str.contains("預售|分次登記|分件")
+        # a home that was not built yet on the transaction date was bought as a pre-sale
+        keep &= ~(parse_dates(df["建築完成年月"]) > d + pd.Timedelta(days=30))
     if kind == "newdev" and "解約情形" in df:
         keep &= df["解約情形"].fillna("").str.strip() == ""
     df = df[keep].copy()
@@ -141,11 +143,13 @@ def clean(kind, df):
     return df[["city", "district", "date", "unit", "total", "area", "type"]]
 
 
-def monthly(df, months, digits):
-    """{'city|district': [[month index, n, median unit, median total, median area], ...]}"""
+def monthly(df, months, digits, by_district=True):
+    """{'city|district' (or 'city|'): [[month index, n, median unit, median total, median area], ...]}"""
     df = df.assign(m=df["date"].dt.to_period("M").astype(str))
     index = {m: i for i, m in enumerate(months)}
     df = df[df["m"].isin(index)]
+    if not by_district:
+        df = df.assign(district="")
     t = df.groupby(["city", "district", "m"]).agg(n=("date", "size"), unit=("unit", "median"),
                                                   total=("total", "median"), area=("area", "median"))
     out = {}
@@ -207,6 +211,9 @@ def main():
     out["monthly"] = {kind: {t: monthly(df if t == "全部" else df[df["type"] == t], all_months,
                                         0 if kind == "rent" else 2)
                              for t in VARIANTS.get(kind, ["全部"])} for kind, df in data.items()}
+    out["monthlyCity"] = {kind: {t: monthly(df if t == "全部" else df[df["type"] == t], all_months,
+                                            0 if kind == "rent" else 2, by_district=False)
+                                 for t in VARIANTS.get(kind, ["全部"])} for kind, df in data.items()}
     for kind, df in data.items():
         hist = {}
         q = df["date"].dt.to_period("Q").astype(str)
