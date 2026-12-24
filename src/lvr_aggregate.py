@@ -137,7 +137,9 @@ def clean(kind, df):
             rural = df["非都市土地使用分區"].fillna("").str.len() > 0
             df["type"] = zone.where(zone.notna(), rural.map({True: "非都市", False: "其他"}))
         else:
-            df["area"] = (num(df, "建物移轉總面積平方公尺") - num(df, "車位移轉總面積平方公尺").fillna(0)) / PING
+            # sales files up to 2017 put the parking area in a column with brackets in its name
+            parking = num(df, "車位移轉總面積平方公尺").fillna(num(df, "車位移轉總面積(平方公尺)")).fillna(0)
+            df["area"] = (num(df, "建物移轉總面積平方公尺") - parking) / PING
             df["unit"] = unit.where(unit.between(3, 600))
         df = df[df["unit"].notna()]
     return df[["city", "district", "date", "unit", "total", "area", "type"]]
