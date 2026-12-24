@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 import lvr_aggregate as L
+import population
 import price_index as P
 import price_index_check as C
 
@@ -94,6 +95,7 @@ class Panel:
         self.keys = self.full["keys"]
         self.city = np.array([c for c, _ in self.keys])
         self.income = load_income()
+        self.people = population.load()
         self.other = load_rent_and_presale(self.keys, self.full["n"].shape[1])
         area = df.groupby(["city", "district", "q"])["area"].median()
         self.area = np.full(self.full["n"].shape, np.nan)
@@ -160,7 +162,21 @@ class Panel:
         pre_old = year_of("presale", t - 4, 30)[0]
         supply = lambda count, at: np.log1p(count) - np.log1p(sales(at))
         presale = np.c_[rel(supply(pre_n, t)), rel(supply(pre_n, t) - supply(pre_old, t - 4)), rel(pre_price - now)]
-        return {"price": price, "income": income, "rent": rent, "presale": presale}
+
+        def stock(name, at):
+            """Population figure at the end of quarter `at`."""
+            month = f"{P.FIRST_YEAR + at // 4}{at % 4 * 3 + 3:02d}"
+            return np.array([self.people.get(k, {}).get(month, {}).get(name, np.nan) for k in self.keys])
+
+        def net_moves(at):
+            months = [f"{P.FIRST_YEAR + q // 4}{q % 4 * 3 + m:02d}" for q in range(at - 3, at + 1) for m in (1, 2, 3)]
+            flow = lambda k: [self.people.get(k, {}).get(m, {}) for m in months]
+            return np.array([sum(e["moved_in"] - e["moved_out"] for e in flow(k))
+                             if all("moved_in" in e for e in flow(k)) else np.nan for k in self.keys])
+
+        growth = lambda name: rel(np.log(stock(name, t)) - np.log(stock(name, t - 4)))
+        people = np.c_[growth("households"), growth("adults_25_44"), rel(net_moves(t) / stock("people", t))]
+        return {"price": price, "income": income, "rent": rent, "presale": presale, "people": people}
 
 
 def evaluate(panel, origins, h, groups, ridge=RIDGE):
@@ -213,14 +229,18 @@ evaluate.cache = {}
 
 SETS = {"baseline: city momentum only": [], "+ district price history": ["price"],
         "+ income": ["income"], "+ rent": ["rent"], "+ pre-sales": ["presale"],
-        "+ all four": ["price", "income", "rent", "presale"]}
+        "+ population and migration": ["people"], "+ price history and population": ["price", "people"],
+        "+ everything": ["price", "income", "rent", "presale", "people"]}
 
 
-def report(panel, title, origins, h):
+CHOSEN = "+ price history and population"  # picked on validation before the test period was opened
+
+
+def report(panel, title, origins, h, names=None):
     print(f"\n{title}")
     print(f"  {'variables':32s} {'error (pp)':>10s} {'vs baseline':>12s} {'within-city rank corr':>22s}")
     base = None
-    for name, groups in SETS.items():
+    for name, groups in ((n, g) for n, g in SETS.items() if names is None or n in names):
         errors, ranks = evaluate(panel, origins, h, groups)
         per_origin = np.array([e.mean() for e in errors])
         mae = np.concatenate(errors).mean() * 100
@@ -239,9 +259,12 @@ def main():
     matched = sum(k in panel.income for k in panel.keys)
     print(f"income matched for {matched} of {len(panel.keys)} districts")
     report(panel, "VALIDATION, 1 year ahead, made 2017Q3 to 2023Q3", VALIDATION, 4)
+    # population data starts in 2018, so also look only at forecasts that could use it
+    report(panel, "VALIDATION, origins 2020Q1 to 2023Q3 only", range(q_of("2020Q1"), VALIDATION[-1] + 1), 4)
     if "--test" in sys.argv:
-        report(panel, "TEST, 1 year ahead, made 2024Q3 to 2025Q3", TEST, 4)
-        report(panel, "3 years ahead, made 2019Q3 to 2023Q3 (no separate test period)", THREE_YEAR, 12)
+        final = ["baseline: city momentum only", CHOSEN]
+        report(panel, "TEST, 1 year ahead, made 2024Q3 to 2025Q3", TEST, 4, final)
+        report(panel, "3 years ahead, made 2019Q3 to 2023Q3 (no separate test period)", THREE_YEAR, 12, final)
 
 
 if __name__ == "__main__":
