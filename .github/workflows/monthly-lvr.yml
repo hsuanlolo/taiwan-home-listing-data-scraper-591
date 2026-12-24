@@ -38,6 +38,7 @@ jobs:
       - name: Rebuild price index and one-year forecast
         id: forecast
         continue-on-error: true
+        timeout-minutes: 30
         run: |
           python src/population.py
           python src/price_index.py
