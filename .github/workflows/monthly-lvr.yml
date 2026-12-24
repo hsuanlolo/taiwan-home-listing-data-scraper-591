@@ -34,6 +34,15 @@ jobs:
       - name: Clean, de-duplicate and aggregate
         run: python src/lvr_aggregate.py
 
+      # The forecast is optional: if a source is down, the actual prices above are still published.
+      - name: Rebuild price index and one-year forecast
+        id: forecast
+        continue-on-error: true
+        run: |
+          python src/population.py
+          python src/price_index.py
+          python src/make_forecast.py
+
       - name: Commit statistics and dashboard
         run: |
           git config user.name "github-actions[bot]"
@@ -48,3 +57,9 @@ jobs:
             git pull --rebase origin "${GITHUB_REF_NAME}"
             git push
           fi
+
+      - name: Report a failed forecast
+        if: steps.forecast.outcome == 'failure'
+        run: |
+          echo "The forecast was not updated; see the log of the forecast step."
+          exit 1

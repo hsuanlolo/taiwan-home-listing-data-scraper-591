@@ -228,8 +228,8 @@ def build(df, upto=None):
 
 
 def last_full_quarter(df):
-    """The latest quarter is unfinished until the month after it has sales too."""
-    today = datetime.date.today()
+    """Sales are registered weeks after they happen, so a quarter counts 30 days after it ends."""
+    today = datetime.date.today() - datetime.timedelta(days=30)
     current = (today.year - FIRST_YEAR) * 4 + (today.month - 1) // 3
     return min(int(df["q"].max()), current - 1)
 

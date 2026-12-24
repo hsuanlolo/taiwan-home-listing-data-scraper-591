@@ -12,12 +12,15 @@ how much the district will beat or trail its city.
 
 Usage: python src/forecast.py [--test] [prepared.pkl]
 """
+import datetime
 import sys
+import time
 import warnings
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import requests
 
 import lvr_aggregate as L
 import population
@@ -27,7 +30,7 @@ import price_index_check as C
 ROOT = Path(__file__).resolve().parents[1]
 INCOME = ROOT / "data" / "raw" / "income"
 INCOME_URL = "https://www.fia.gov.tw/WEB/fia/ias/ias{y}/{y}_165-9.csv"  # 財政部財政資訊中心
-INCOME_YEARS = range(101, 113)
+INCOME_FIRST = 101
 RIDGE = 2000.0  # chosen on validation: weaker shrinkage made every variable set worse
 
 
@@ -41,19 +44,28 @@ TEST = range(q_of("2024Q3"), q_of("2025Q3") + 1)
 THREE_YEAR = range(q_of("2019Q3"), q_of("2023Q3") + 1)
 
 
+def download_income():
+    """Fetch the tax years not on disk yet, including ones published after this was written."""
+    INCOME.mkdir(parents=True, exist_ok=True)
+    years = []
+    for y in range(INCOME_FIRST, datetime.date.today().year - 1911):
+        path = INCOME / f"income_{y}.csv"
+        if not path.exists():
+            r = requests.get(INCOME_URL.format(y=y), timeout=60)
+            if r.status_code == 404 or "csv" not in r.headers.get("content-type", ""):
+                break  # not published yet
+            r.raise_for_status()
+            path.write_bytes(r.content)
+            time.sleep(2)
+        years.append(y)
+    return years
+
+
 def load_income():
     """{(city, district): {tax year: mean income per filing household, 千元}}"""
-    if not all((INCOME / f"income_{y}.csv").exists() for y in INCOME_YEARS):
-        import time
-        import requests
-        INCOME.mkdir(parents=True, exist_ok=True)
-        for y in INCOME_YEARS:
-            r = requests.get(INCOME_URL.format(y=y), timeout=60)
-            r.raise_for_status()
-            (INCOME / f"income_{y}.csv").write_bytes(r.content)
-            time.sleep(2)
+    years = download_income()
     out = {}
-    for y in INCOME_YEARS:
+    for y in years:
         t = pd.read_csv(INCOME / f"income_{y}.csv", encoding="utf-8-sig", dtype=str)
         # the first column is called 鄉鎮市區 up to tax year 109 and 縣市別 after, sometimes with a BOM
         place = t.iloc[:, 0].str.strip().str.replace("臺", "台")
