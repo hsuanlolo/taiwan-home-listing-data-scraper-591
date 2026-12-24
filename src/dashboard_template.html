@@ -40,6 +40,12 @@ select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:8
 .handle.r{right:-15px;border-radius:0 7px 7px 0}
 .weekbar .cell.ok.capped{background:#dbe7ff}
 .weekbar .cell.ok.full{background:#6b97f0}
+.weekbar .cell.ok.forecast{background:repeating-linear-gradient(45deg,#c7d7fb 0 4px,#eef3ff 4px 8px)}
+.sel[hidden]{display:none}
+.badge.forecast{background:#fff0d6;color:#8a5300}
+.fcgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:18px;margin-top:12px}
+.fcgrid h5{margin:0 0 6px;font-size:13px}
+.fcbar{display:inline-block;height:9px;border-radius:2px;vertical-align:middle}
 .weekbar .cell.jan{box-shadow:-2px 0 0 #475569}
 .badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600}
 .badge.capped{background:#fff3d6;color:#8a5a00}
@@ -223,6 +229,7 @@ td.key{font-weight:600}
       <li>地圖可拖曳平移，按住 Ctrl（Mac 為 ⌘）加滾輪可縮放；上方縣市按鈕會自動放大到該縣市。</li>
       <li>時間條上深藍是 591 完整資料週（每縣市全部刊登），淺藍是早期樣本週，灰色沒有資料；兩種週不能混算，多選時只採計週數較多的那一種。實價登錄以月為單位，多選時筆數是合計，中位數是各月依筆數加權的近似值。</li>
       <li>實價登錄另有土地（依使用分區，排除公共設施保留地與道路用地）和商辦工業（依登記主要用途，2014 年起口徑一致；其中掛住宅大樓型態的也會同時算在中古屋）。法院拍賣不在實價登錄裡，目前沒有法拍資料。最新資料月份之後的成交還沒登錄齊全，不顯示。</li>
+      <li>「2027（預測）」只有中古屋。一年後單價漲幅＝所在縣市過去一年的漲幅，再加上依各區價格歷史和人口變化做的小幅調整；總價再乘上近五年的坪數年均變化。八成區間來自同一方法在過去各時間點的誤差。2024/09 之後的測試期平均誤差約 9 個百分點，市場轉折時這類方法會明顯失準。僅供參考，不是投資建議。</li>
     </ul></details>
   </div>
 </div>
@@ -275,7 +282,30 @@ if(DATA.lvr)for(const k in DEAL_VIEWS){
   MONTHS.forEach(m=>{DS['d_'+k].dates[m.w]=m.start;DS['d_'+k].modes[m.w]='full'});
 }
 /* The time axis of the current source. */
-const P=()=>isDeal()?MONTHS:DATA.weeks;
+const FC=DATA.forecast;
+/* Months of next year, up to twelve months after the data the forecast starts from. */
+const FC_MONTHS=[];
+if(FC){
+  const [by,bm]=FC.base.split('-').map(Number);
+  for(let k=1;k<=12;k++){
+    const d=new Date(Date.UTC(by,bm-1+k,1)), y=d.getUTCFullYear(), m=d.getUTCMonth()+1;
+    if(y===by+1)FC_MONTHS.push({w:FC_MONTHS.length+1,year:y,month:m,k,start:d.toISOString().slice(0,10),
+      end:new Date(Date.UTC(y,m,0)).toISOString().slice(0,10)});
+  }
+  DS.d_fc={fields:['n','med','total','area'],dates:{},modes:{},incomplete:{}};
+  FC_MONTHS.forEach(m=>{DS.d_fc.dates[m.w]=m.start;DS.d_fc.modes[m.w]='forecast'});
+}
+const isFc=()=>state.year==='fc';
+/* k months ahead on a straight line to the one-year value; k = 0 is the latest actual year. */
+function fcMap(k){
+  const out=new Map();
+  for(const key in FC.district){
+    const d=FC.district[key], t=k/12;
+    out.set(key,{n:d.n,med:d.unit*(1+d.g*t),total:d.total*(1+d.g*t)*(1+d.areaG*t),area:d.area*(1+d.areaG*t)});
+  }
+  return out;
+}
+const P=()=>isFc()?FC_MONTHS:isDeal()?MONTHS:DATA.weeks;
 const dealCache={};
 function dealMonths(kind,vr){
   const ck=kind+'|'+vr;
@@ -294,6 +324,7 @@ const $ = id => document.getElementById(id);
 const cache = new Map();
 function rec(ds,arr){const f=DS[ds].fields,o={};for(let i=0;i<f.length;i++)o[f[i]]=arr[i];return o}
 function weekMap(ds,w){
+  if(ds==='d_fc')return fcMap(FC_MONTHS[w-1].k);
   if(ds.startsWith('d_'))return dealMonths(ds.slice(2),variant())[w]||null;
   const rt=state.rentType, ck=ds+'|'+(ds==='rent'?rt:'')+'|'+w;
   if(cache.has(ck))return cache.get(ck);
@@ -302,7 +333,8 @@ function weekMap(ds,w){
   if(raw){m=new Map();for(const k in raw)m.set(k,rec(ds,raw[k]))}
   cache.set(ck,m);return m;
 }
-const V = () => (isDeal()?DEAL_VIEWS:VIEWS)[state.view];
+const baseView=()=>(isDeal()?DEAL_VIEWS:VIEWS)[state.view];
+const V = () => isFc()?{...baseView(),ds:'d_fc'}:baseView();
 const availWeeks = () => Object.keys(DS[V().ds].dates).map(Number).sort((a,b)=>a-b);
 const isAvail = w => DS[V().ds].dates[w]!==undefined;
 /* ---------- multi-week range ---------- */
@@ -355,6 +387,7 @@ function yearAgo(w){
 }
 /* Data for the selected period a year earlier; null when there is nothing comparable. */
 function prevMapR(){
+  if(isFc())return fcMap(0);  // forecasts are compared with the latest actual year
   const have=new Set(availWeeks()), modes=DS[V().ds].modes;
   const prior=rangeWeeks().map(yearAgo).filter(w=>w!=null&&have.has(w)&&modes[w]===curMode());
   // a range needs at least half of its periods to exist last year
@@ -364,7 +397,7 @@ const noYearAgo=()=>isDeal()?'2014 年的資料沒有更早的去年同期可比
 function weekLabel(ws){
   const a=P()[ws[0]-1], b=P()[ws[ws.length-1]-1];
   if(isDeal()){
-    if(ws.length===1)return `${a.year} 年 ${a.month} 月`;
+    if(ws.length===1)return `${a.year} 年 ${a.month} 月${isFc()?'（預測）':''}`;
     return a.year===b.year?`${a.year} 年 ${a.month}–${b.month} 月`:`${a.year}/${a.month} – ${b.year}/${b.month}`;
   }
   if(ws.length===1)return `${a.year} 第 ${a.week} 週`;
@@ -373,10 +406,11 @@ function weekLabel(ws){
 /* ---------- map metric and colour scale ---------- */
 const TOTAL={resale:{f:'medTotal',label:'總價中位數',unit:'萬元',dec:0},rent:{f:'med',label:'月租中位數',unit:'元/月',dec:0},
   d_rent:{f:'total',label:'月租中位數',unit:'元/月',dec:0}};
-for(const k of ['d_resale','d_newdev','d_land','d_commercial'])TOTAL[k]={f:'total',label:'總價中位數',unit:'萬元',dec:0};
+for(const k of ['d_fc','d_resale','d_newdev','d_land','d_commercial'])TOTAL[k]={f:'total',label:'總價中位數',unit:'萬元',dec:0};
 const isRent=()=>state.view==='rent';
 function metricInfo(){
   const v=V();
+  if(isFc()&&state.metric==='growth')return{label:'單價預估漲幅',unit:`比 ${ym(FC.base)}`,growth:true};
   if(state.metric==='total'&&TOTAL[v.ds])return TOTAL[v.ds];
   if(state.metric==='growth')return{label:isRent()?'每坪租金年增率':'單價年增率',unit:'和去年同期比',growth:true};
   return{f:v.med,label:isRent()?'每坪租金中位數':'單價中位數',unit:v.unit,dec:v.dec};
@@ -488,6 +522,7 @@ function histSeries(){
 }
 let histKey='';
 function renderHistory(force){
+  if(isFc())return;
   if(!LVR){$('histcard').hidden=true;return}
   if($('histpane').hidden)return;
   const v=V(), key=[state.view,state.sel,state.cities.join(),$('histwrap').clientWidth].join('|');
@@ -602,6 +637,7 @@ function cmpOptions(row){
   return{opts,areas};
 }
 function renderCompare(){
+  if(isFc())return;
   if(!DATA.lvr||$('cmppane').hidden)return;
   if(!cmpRows)cmpRows=defaultRows();
   const hasList=!!VIEWS[state.view], lm=listMonths(), rent=isRent(), unit=DEAL_VIEWS[state.view].unit, dec=DEAL_VIEWS[state.view].dec;
@@ -773,21 +809,21 @@ function render(){
   drawBorders();
   // fade the cities that are not selected so their colours don't compete
   towns.classed('dim',f=>SIXSET.has(f.properties.COUNTYNAME)&&!picked(f.properties.COUNTYNAME));
-  renderLegend(cur); renderSummary(cur,inc); renderTable(cur); $('drillcard').hidden=isDeal(); renderDrill(); renderHistory(); renderCompare();
+  renderLegend(cur); renderSummary(cur,inc); renderTable(cur); $('drillcard').hidden=isDeal()&&!isFc(); $('histcard').hidden=!LVR||isFc(); $('lowsample').parentElement.hidden=isFc(); renderDrill(); renderHistory(); renderCompare();
   const wl=P()[ws[ws.length-1]-1], w0=P()[w-1], mode=curMode();
   const cut=state.wEnd!=null&&availWeeks().some(x=>x>=state.week&&x<=state.wEnd&&!ws.includes(x))?' · 只採計同一種資料的週':'';
-  $('wk').innerHTML=weekLabel(ws)+(isDeal()?'':` <span class="badge ${mode}">${mode==='full'?'完整資料':'舊樣本週'}</span>`);
-  $('wkdates').textContent=isDeal()?(ws.length>1?`${ws.length} 個月合計`:''):
+  $('wk').innerHTML=weekLabel(ws)+(isFc()?' <span class="badge forecast">預測</span>':isDeal()?'':` <span class="badge ${mode}">${mode==='full'?'完整資料':'舊樣本週'}</span>`);
+  $('wkdates').textContent=isFc()?`以到 ${ym(FC.base)} 為止的資料預測`:isDeal()?(ws.length>1?`${ws.length} 個月合計`:''):
     ws.length===1?`${md(w0.start)} – ${md(w0.end)}`:`${md(w0.start)} – ${md(wl.end)} · 加權平均${cut}`;
   updateBand();
-  $('ttitle').textContent=`${weekLabel(ws)}明細 · ${isDeal()?'成交':'開價'} · ${v.label}${variant()!=='全部'?'（'+variant()+'）':''}${state.cities.length?' · '+state.cities.join('、'):''}${state.dist?' '+state.dist:''}`;
+  $('ttitle').textContent=`${weekLabel(ws)}明細 · ${isFc()?'預測':isDeal()?'成交':'開價'} · ${v.label}${variant()!=='全部'?'（'+variant()+'）':''}${state.cities.length?' · '+state.cities.join('、'):''}${state.dist?' '+state.dist:''}`;
 }
 function renderLegend(cur){
   const v=V(), m=metricInfo();
   let title, left, mid, right, note='';
   if(m.growth){
     const prev=prevMapR(), sc=growthScale(cur,prev), p=(sc.span*100).toFixed(0);
-    title=`<b>${m.label}</b><br>和去年同期比`;
+    title=`<b>${m.label}</b><br>${isFc()?m.unit:'和去年同期比'}`;
     left=`−${p}% 下跌`; mid='持平'; right=`上漲 +${p}%`;
     if(!prev)note=`<div class="nd">${noYearAgo()}</div>`;
   }else{
@@ -810,6 +846,10 @@ function renderLegend(cur){
 function renderSummary(cur,inc){
   const v=V(); let n=0,d=0;
   cur.forEach((o,k)=>{if(!picked(k.split('|')[0]))return;n+=v.ds==='newdev'?o.nAll:o.n;if(sz(o)>=v.minN)d++});
+  if(isFc()){
+    $('summary').innerHTML=`<b>預測概況</b><div>有預測的區：${d} 個</div><div class="warn">一年後實際漲幅有八成落在<br>預測值 ${pct(FC.low)} 到 ${pct(FC.high)}</div>`;
+    return;
+  }
   const what=isDeal()?'成交筆數':(v.ds==='newdev'?'建案數':'物件數')+(isRange()?'（每週平均）':'');
   $('summary').innerHTML=`<b>${isDeal()?'成交':'開價'}概況</b><div>有上色的區：${d} 個</div><div>${what}：${isDeal()?n.toLocaleString('zh-TW'):nf(n)}</div>`+
     (curMode()==='capped'?`<div class="warn">這週只有各縣市最新 1,800 筆樣本</div>`:'')+
@@ -821,9 +861,9 @@ function cols(){
   const v=V();
   if(isDeal()){
     const rent=isRent();
-    return [{k:'city',t:'縣市',l:1,g:'',str:1},{k:'dist',t:'行政區',l:1,str:1},{k:'n',t:'成交筆數',g:'實價登錄成交'},
-      {k:'med',t:rent?'每坪租金中位數（元）':'單價中位數（萬/坪）',d:v.dec},{k:'chg',t:'年增率',pct:1},
-      {k:'total',t:rent?'月租中位數（元）':'總價中位數（萬）',d:0},{k:'area',t:'中位坪數',d:1},
+    return [{k:'city',t:'縣市',l:1,g:'',str:1},{k:'dist',t:'行政區',l:1,str:1},{k:'n',t:isFc()?'近一年筆數':'成交筆數',g:isFc()?'預測':'實價登錄成交'},
+      {k:'med',t:isFc()?'預估單價（萬/坪）':rent?'每坪租金中位數（元）':'單價中位數（萬/坪）',d:v.dec},{k:'chg',t:isFc()?`比 ${ym(FC.base)}`:'年增率',pct:1},
+      {k:'total',t:isFc()?'預估總價（萬）':rent?'月租中位數（元）':'總價中位數（萬）',d:0},{k:'area',t:isFc()?'預估坪數':'中位坪數',d:1},
       ...(askMap()?.size?[{k:'ask',t:'591 開價中位數',g:'591 對照',d:v.dec},{k:'gap',t:'開價比成交',pct:1}]:[])];
   }
   const room=[{k:'r11',t:'1房1廳',g:'房型（戶）'},{k:'r1',t:'1房'},{k:'r2',t:'2房'},{k:'r3',t:'3房'},{k:'r4',t:'4房'},{k:'r5',t:'5房+'}];
@@ -916,7 +956,55 @@ $('tbl').addEventListener('mouseleave',()=>towns.classed('hl',false));
 
 /* ---------- tooltip ---------- */
 const tip=$('tip');
+function fcTip(f){
+  const k=keyOf(f), d=FC.district[k], w=P()[state.week-1];
+  const head=`<h4>${f.properties.COUNTYNAME} ${f.properties.TOWNNAME}</h4><div class="meta">${w.year} 年 ${w.month} 月 · 預測</div>`;
+  if(!d)return head+'<div>成交太少，不預測。</div>';
+  const o=curMap().get(k), g=o.med/d.unit-1, tg=o.total/d.total-1, t=w.k/12;
+  const range=(base,x)=>`${nf(base*(1+x+FC.low*t),1)} – ${nf(base*(1+x+FC.high*t),1)}`;
+  const big=state.metric==='growth'?`<span class="${pctCls(g)}">${pct(g)}</span> <small>單價預估漲幅（比 ${ym(FC.base)}）</small>`
+    :state.metric==='total'?`${nf(o.total,0)} <small>萬元 預估總價</small>`:`${nf(o.med,1)} <small>萬元/坪 預估單價</small>`;
+  const kv=[['單價（萬/坪）',`${nf(d.unit,1)} → ${nf(o.med,1)}`],['單價八成區間',range(d.unit,g)],
+    ['總價（萬）',`${nf(d.total,0)} → ${nf(o.total,0)}`],['中位坪數',`${nf(d.area,1)} → ${nf(o.area,1)}`],
+    ['漲幅',`單價 ${pct(g)} · 總價 ${pct(tg)}`]];
+  return head+`<div class="big">${big}</div><div class="kv">${kv.map(([a,b])=>`<div>${a}</div><div>${b}</div>`).join('')}</div><div class="meta">點一下看依據</div>`;
+}
+function fcDrill(){
+  const el=$('drill');
+  if(!state.sel||!FC.district[state.sel]){
+    $('dtitle').textContent='預測依據';
+    el.innerHTML=`<div class="hint">${state.sel?'這一區成交太少，不預測。':'點地圖上的區（或下方表格的列），看這一區的預測是怎麼來的。'}</div>`;return;
+  }
+  const d=FC.district[state.sel], [city,dist]=state.sel.split('|');
+  $('dtitle').textContent=`${city} ${dist} · 一年後預測依據`;
+  const rows=[['全市過去一年漲幅（起點）',null,d.city*100],...FC.names.map((n,i)=>[n,d.values[i],d.parts[i]])];
+  const max=Math.max(...rows.map(r=>Math.abs(r[2])),.5);
+  const sign=(x,n=1)=>x==null?'–':(x>0?'+':'')+x.toFixed(n);
+  const table=`<table><thead><tr class="h"><th class="l">因素</th><th>這區比全市</th><th>影響（百分點）</th><th class="l"></th></tr></thead><tbody>`+
+    rows.map(([n,v,p])=>`<tr><td class="l">${n}</td><td>${v==null?'–':sign(v)+'%'}</td><td class="${p>0.05?'up':p<-0.05?'down':''}">${sign(p,2)}</td><td class="l"><span class="fcbar" style="width:${Math.abs(p)/max*90}px;background:${p>0?'#c0392b':'#1e8449'}"></span></td></tr>`).join('')+
+    `<tr><td class="l"><b>預測一年漲幅</b></td><td></td><td><b>${sign(d.g*100)}%</b></td><td></td></tr></tbody></table>`;
+  el.innerHTML=`<div class="sub" style="margin-top:6px">紅色把預測往上推，綠色往下拉。這是模型的算法拆解，不代表因果。總誤差和只看全市漲幅差不多，區與區的差別只能當參考。</div>
+  <div class="fcgrid"><div><h5>價格指數和一年後預測（萬元/坪）</h5><svg id="fcchart" style="width:100%"></svg>
+  <div class="sub">指數是「目前的典型房子在當時值多少」，和實際成交中位數不同。斜線區是八成區間。</div></div>
+  <div class="tablewrap">${table}</div></div>`;
+  fcChart(d);
+}
+function fcChart(d){
+  const svg_=d3.select('#fcchart'), W_=$('fcchart').clientWidth||400, H_=240, M={l:40,r:10,t:8,b:20};
+  svg_.attr('viewBox',`0 0 ${W_} ${H_}`).attr('height',H_);
+  const q=FC.quarters.length, pts=d.index.map((v,i)=>[i,v]).filter(p=>p[1]!=null), last=pts[pts.length-1][1];
+  const end=last*(1+d.g), lo=last*(1+d.g+FC.low), hi=last*(1+d.g+FC.high);
+  const x=d3.scaleLinear().domain([0,q+3]).range([M.l,W_-M.r]);
+  const y=d3.scaleLinear().domain([Math.min(lo,d3.min(pts,p=>p[1]))*.95,Math.max(hi,d3.max(pts,p=>p[1]))*1.03]).range([H_-M.b,M.t]);
+  y.ticks(5).forEach(v=>{svg_.append('line').attr('x1',M.l).attr('x2',W_-M.r).attr('y1',y(v)).attr('y2',y(v)).attr('stroke','#e8ebf0');
+    svg_.append('text').attr('x',M.l-5).attr('y',y(v)+4).attr('text-anchor','end').attr('font-size',11).attr('fill','#687385').text(v)});
+  FC.quarters.forEach((n,i)=>{if(n.endsWith('Q1')&&+n.slice(0,4)%2===0)svg_.append('text').attr('x',x(i)).attr('y',H_-5).attr('text-anchor','middle').attr('font-size',11).attr('fill','#687385').text(n.slice(0,4))});
+  svg_.append('path').attr('d',`M${x(q-1)},${y(last)}L${x(q+3)},${y(hi)}L${x(q+3)},${y(lo)}Z`).attr('fill','#2a5bd7').attr('opacity',.15);
+  svg_.append('path').attr('d',d3.line().x(p=>x(p[0])).y(p=>y(p[1]))(pts)).attr('fill','none').attr('stroke','#2a5bd7').attr('stroke-width',2);
+  svg_.append('line').attr('x1',x(q-1)).attr('y1',y(last)).attr('x2',x(q+3)).attr('y2',y(end)).attr('stroke','#2a5bd7').attr('stroke-width',2).attr('stroke-dasharray','4 3');
+}
 function tipHtml(f){
+  if(isFc())return fcTip(f);
   const v=V(),k=keyOf(f),ws=rangeWeeks(),cur=curMap(),o=cur&&cur.get(k);
   const city=f.properties.COUNTYNAME,dist=f.properties.TOWNNAME;
   const head=`<h4>${city} ${dist}</h4><div class="meta">${weekLabel(ws)} · ${isDeal()?'成交':'開價'}</div>`;
@@ -1026,6 +1114,7 @@ function renderDrill(){
   const v=V(), el=$('drill');
   towns.classed('sel',f=>keyOf(f)===state.sel);
   renderHistory();
+  if(isFc())return fcDrill();
   if(isDeal())return;
   if(!state.sel){$('dtitle').textContent='路段與社區';el.innerHTML='<div class="hint">點地圖上的區（或下方表格的列），這裡會列出該區各路段與社區的單價排行。</div>';return}
   const [city,dist]=state.sel.split('|');
@@ -1042,7 +1131,7 @@ function renderDrill(){
   <div><h5>社區（${comms.filter(r=>sz(r)>=10).length} 個達 10 筆）</h5>${subTable(comms,dm,low)}</div></div>`;
 }
 $('lowsample').addEventListener('change',renderDrill);
-towns.filter(f=>SIXSET.has(f.properties.COUNTYNAME)).on('click',(e,f)=>{state.sel=keyOf(f);renderDrill();$(isDeal()?'histcard':'drillcard').scrollIntoView({behavior:'smooth',block:'nearest'})});
+towns.filter(f=>SIXSET.has(f.properties.COUNTYNAME)).on('click',(e,f)=>{state.sel=keyOf(f);renderDrill();$(isDeal()&&!isFc()?'histcard':'drillcard').scrollIntoView({behavior:'smooth',block:'nearest'})});
 $('tbl').addEventListener('click',e=>{
   const tr=e.target.closest('tbody tr[data-key]');if(!tr||e.target.closest('th'))return;
   state.sel=tr.dataset.key;renderDrill();
@@ -1060,7 +1149,8 @@ function buildViews(){
 }
 /* Change source or category, keeping the chosen period whenever the time axis stays the same. */
 function switchTo(source,view){
-  const moved=source!==state.source;
+  const moved=source!==state.source||isFc();
+  if(isFc())state.year=null;
   state.source=source;state.view=view;state.sort=null;
   buildViews();
   if(moved){defaultPeriod()}else{snapWeek(state.week,0);if(state.wEnd!=null&&!isAvail(state.wEnd))state.wEnd=null;fitView()}
@@ -1113,9 +1203,11 @@ function snapWeek(target,dir){
 /* The bar shows the whole timeline, so a selection can cross years, or one year
    for picking a single week or month precisely. */
 const view={v0:1,span:53};
-const years=()=>[...new Set(availWeeks().map(w=>P()[w-1].year))];
+const years=()=>isFc()?[...new Set(Object.keys(DS[baseView().ds].dates).map(w=>MONTHS[w-1].year))]
+  :[...new Set(availWeeks().map(w=>P()[w-1].year))];
 function cellLeft(w){return `calc(var(--pad) + ${(w-view.v0+0.5)/view.span} * (100% - 2 * var(--pad)))`}
 function fitView(){
+  if(isFc()){view.v0=1;view.span=FC_MONTHS.length;return}
   if(state.year==='all'){
     view.v0=1;view.span=P().length;
   }else{
@@ -1127,6 +1219,7 @@ const inView=w=>w>=view.v0&&w<view.v0+view.span;
 /* Latest complete week for listings; the latest year of months for transactions. */
 function selectLatest(){
   const a=availWeeks().filter(inView); if(!a.length)return;
+  if(isFc()){state.week=a[a.length-1];state.wEnd=null;return}  // the full year ahead
   if(isDeal()){
     const span=state.year==='all'?a.slice(-12):a;
     state.week=span[0];state.wEnd=span.length>1?span[span.length-1]:null;return;
@@ -1144,9 +1237,10 @@ function defaultPeriod(){
 }
 function buildWeekbar(){
   const y=years();
-  $('year').innerHTML=(y.length>1?'<option value="all">全部年份</option>':'')+[...y].reverse().map(x=>`<option value="${x}">${x} 年</option>`).join('');
+  const next=FC&&isDeal()&&state.view==='resale'?`<option value="fc">${FC_MONTHS[0].year}（預測）</option>`:'';
+  $('year').innerHTML=next+(y.length>1?'<option value="all">全部年份</option>':'')+[...y].reverse().map(x=>`<option value="${x}">${x} 年</option>`).join('');
   $('year').value=state.year;
-  $('barhint').textContent=`按住拖曳可選${isDeal()?'多個月':'多週'}，點一下只看${isDeal()?'該月':'該週'}。${state.year==='all'?'想精準點選，可在左邊選單一年份放大。':''}`;
+  $('barhint').textContent=isFc()?'預測只能一次看一個月。模型算的是最後一個月，中間月份按比例推算。':`按住拖曳可選${isDeal()?'多個月':'多週'}，點一下只看${isDeal()?'該月':'該週'}。${state.year==='all'?'想精準點選，可在左邊選單一年份放大。':''}`;
   const bar=$('weekbar');bar.querySelectorAll('.cell').forEach(c=>c.remove());
   const step=`calc((100% - 2 * var(--pad)) / ${view.span} - ${view.span<20?6:view.span>80?1:2}px)`;
   const shown=P().slice(view.v0-1,view.v0-1+view.span);
@@ -1168,8 +1262,10 @@ function buildWeekbar(){
   });
 }
 $('year').addEventListener('change',e=>{
-  state.year=e.target.value==='all'?'all':+e.target.value;
+  const was=isFc();
+  state.year=['all','fc'].includes(e.target.value)?e.target.value:+e.target.value;
   fitView();
+  if(was||isFc()){selectLatest();buildWeekbar();render();return}
   // keep the current selection when it is still on screen
   if(!inView(state.week)||!inView(selEnd()))selectLatest();
   buildWeekbar();render();
@@ -1178,6 +1274,7 @@ const selEnd=()=>state.wEnd??state.week;
 function nearestAvail(w){const inside=availWeeks().filter(inView), a=inside.length?inside:availWeeks();return a.reduce((m,x)=>Math.abs(x-w)<Math.abs(m-w)?x:m,a[0])}
 /* Select every week with data between a and b (either order). */
 function setRange(a,b){
+  if(isFc())a=b;  // forecast months are points, not amounts that can be added up
   const lo=Math.min(a,b),hi=Math.max(a,b), in_=availWeeks().filter(inView).filter(x=>x>=lo&&x<=hi);
   const s=in_.length?in_[0]:nearestAvail(a), e=in_.length?in_[in_.length-1]:s;
   if(s===state.week&&e===selEnd())return;

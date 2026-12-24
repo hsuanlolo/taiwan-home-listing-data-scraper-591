@@ -89,6 +89,8 @@ def main():
                "generated": dt.date.today().isoformat()}
     lvr = ROOT / "data" / "lvr_stats" / "lvr.json"
     payload["lvr"] = json.loads(lvr.read_text(encoding="utf-8")) if lvr.exists() else None
+    fc = ROOT / "data" / "lvr_stats" / "forecast.json"
+    payload["forecast"] = json.loads(fc.read_text(encoding="utf-8")) if fc.exists() else None
 
     tpl = (SRC / "dashboard_template.html").read_text(encoding="utf-8")
     vendor = SRC / "vendor"
