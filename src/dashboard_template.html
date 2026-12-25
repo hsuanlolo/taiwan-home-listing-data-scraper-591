@@ -229,7 +229,7 @@ td.key{font-weight:600}
       <li>地圖可拖曳平移，按住 Ctrl（Mac 為 ⌘）加滾輪可縮放；上方縣市按鈕會自動放大到該縣市。</li>
       <li>時間條上深藍是 591 完整資料週（每縣市全部刊登），淺藍是早期樣本週，灰色沒有資料；兩種週不能混算，多選時只採計週數較多的那一種。實價登錄以月為單位，多選時筆數是合計，中位數是各月依筆數加權的近似值。</li>
       <li>實價登錄另有土地（依使用分區，排除公共設施保留地與道路用地）和商辦工業（依登記主要用途，2014 年起口徑一致；其中掛住宅大樓型態的也會同時算在中古屋）。法院拍賣不在實價登錄裡，目前沒有法拍資料。最新資料月份之後的成交還沒登錄齊全，不顯示。</li>
-      <li>年份選單的「（預測）」只有中古屋，每月更新資料時重算，有新的完整季度時預測才會改變。一年後單價漲幅＝所在縣市過去一年的漲幅，再加上全台經濟指標（股價指數、M1B、景氣指標、重貼現率）的整體調整，以及依各區價格歷史和人口變化做的小幅調整；總價再乘上近五年的坪數年均變化。八成區間來自同一方法在過去各時間點的誤差。2024/09 之後的測試期平均誤差約 9 個百分點，市場轉折時這類方法會明顯失準。僅供參考，不是投資建議。</li>
+      <li>年份選單的「（預測）」只有中古屋，每月更新資料時重算，有新的完整季度時預測才會改變。價格指數的一年後漲幅＝所在縣市過去一年的漲幅，加上全台經濟指標（股價指數、M1B、景氣指標、重貼現率）的整體調整，再加上依各區價格歷史和人口變化做的小幅調整。單價中位數另外加上成交房型、坪數組成變化的預估影響，總價用指數漲幅加上預估的坪數變化。八成區間來自同一方法在過去各時間點對實際結果的誤差，總價的區間比單價寬。市場轉折時這類方法會明顯失準。僅供參考，不是投資建議。</li>
     </ul></details>
   </div>
 </div>
@@ -301,7 +301,7 @@ function fcMap(k){
   const out=new Map();
   for(const key in FC.district){
     const d=FC.district[key], t=k/12;
-    out.set(key,{n:d.n,med:d.unit*(1+d.g*t),total:d.total*(1+d.g*t)*(1+d.areaG*t),area:d.area*(1+d.areaG*t)});
+    out.set(key,{n:d.n,med:d.unit*(1+d.g*t),total:d.total*(1+d.totalG*t),area:d.area*(1+d.areaG*t)});
   }
   return out;
 }
@@ -847,7 +847,7 @@ function renderSummary(cur,inc){
   const v=V(); let n=0,d=0;
   cur.forEach((o,k)=>{if(!picked(k.split('|')[0]))return;n+=v.ds==='newdev'?o.nAll:o.n;if(sz(o)>=v.minN)d++});
   if(isFc()){
-    $('summary').innerHTML=`<b>預測概況</b><div>有預測的區：${d} 個</div><div class="warn">一年後實際漲幅有八成落在<br>預測值 ${pct(FC.low)} 到 ${pct(FC.high)}</div>`;
+    $('summary').innerHTML=`<b>預測概況</b><div>有預測的區：${d} 個</div><div class="warn">一年後實際中位數有八成落在<br>單價：預測值 ${pct(FC.ranges.unit[0])} 到 ${pct(FC.ranges.unit[1])}<br>總價：預測值 ${pct(FC.ranges.total[0])} 到 ${pct(FC.ranges.total[1])}</div>`;
     return;
   }
   const what=isDeal()?'成交筆數':(v.ds==='newdev'?'建案數':'物件數')+(isRange()?'（每週平均）':'');
@@ -961,11 +961,11 @@ function fcTip(f){
   const head=`<h4>${f.properties.COUNTYNAME} ${f.properties.TOWNNAME}</h4><div class="meta">${w.year} 年 ${w.month} 月 · 預測</div>`;
   if(!d)return head+'<div>成交太少，不預測。</div>';
   const o=curMap().get(k), g=o.med/d.unit-1, tg=o.total/d.total-1, t=w.k/12;
-  const range=(base,x)=>`${nf(base*(1+x+FC.low*t),1)} – ${nf(base*(1+x+FC.high*t),1)}`;
+  const range=(base,x,[lo,hi],dec)=>`${nf(base*(1+x+lo*t),dec)} – ${nf(base*(1+x+hi*t),dec)}`;
   const big=state.metric==='growth'?`<span class="${pctCls(g)}">${pct(g)}</span> <small>單價預估漲幅（比 ${ym(FC.base)}）</small>`
     :state.metric==='total'?`${nf(o.total,0)} <small>萬元 預估總價</small>`:`${nf(o.med,1)} <small>萬元/坪 預估單價</small>`;
-  const kv=[['單價（萬/坪）',`${nf(d.unit,1)} → ${nf(o.med,1)}`],['單價八成區間',range(d.unit,g)],
-    ['總價（萬）',`${nf(d.total,0)} → ${nf(o.total,0)}`],['中位坪數',`${nf(d.area,1)} → ${nf(o.area,1)}`],
+  const kv=[['單價（萬/坪）',`${nf(d.unit,1)} → ${nf(o.med,1)}`],['單價八成區間',range(d.unit,g,FC.ranges.unit,1)],
+    ['總價（萬）',`${nf(d.total,0)} → ${nf(o.total,0)}`],['總價八成區間',range(d.total,tg,FC.ranges.total,0)],['中位坪數',`${nf(d.area,1)} → ${nf(o.area,1)}`],
     ['漲幅',`單價 ${pct(g)} · 總價 ${pct(tg)}`]];
   return head+`<div class="big">${big}</div><div class="kv">${kv.map(([a,b])=>`<div>${a}</div><div>${b}</div>`).join('')}</div><div class="meta">點一下看依據</div>`;
 }
@@ -986,10 +986,12 @@ function fcDrill(){
     rows.map(([n,v,p])=>line(n,v==null?'–':sign(v)+'%',p)).join('')+
     `<tr><td class="l"><b>全台經濟（每一區相同）</b></td><td><b>目前數值</b></td><td></td><td></td></tr>`+
     mk.names.map((n,i)=>line(n,mk.values[i],mk.parts[i])).join('')+line('經濟模型的固定修正','–',mk.base)+
-    `<tr><td class="l"><b>預測一年漲幅</b></td><td></td><td><b>${sign(d.g*100)}%</b></td><td></td></tr></tbody></table>`;
+    `<tr><td class="l"><b>價格指數預測漲幅</b></td><td></td><td><b>${sign(d.indexG*100)}%</b></td><td></td></tr>`+
+    line('成交房型、坪數組成的影響','–',d.mix)+
+    `<tr><td class="l"><b>單價中位數預測漲幅</b></td><td></td><td><b>${sign(d.g*100)}%</b></td><td></td></tr></tbody></table>`;
   el.innerHTML=`<div class="sub" style="margin-top:6px">紅色把預測往上推，綠色往下拉。這是模型的算法拆解，不代表因果。2017–2023 回測誤差比只看全市漲幅小一些，2024–2025 轉折期沒有比較準。區與區的差別只能當參考。</div>
   <div class="fcgrid"><div><h5>價格指數和一年後預測（萬元/坪）</h5><svg id="fcchart" style="width:100%"></svg>
-  <div class="sub">指數是「目前的典型房子在當時值多少」，和實際成交中位數不同。斜線區是八成區間。</div></div>
+  <div class="sub">指數是「目前的典型房子在當時值多少」，不受每年成交的房型和坪數影響，所以和地圖上的實際成交中位數不同。斜線區是指數的八成區間。</div></div>
   <div class="tablewrap">${table}</div></div>`;
   fcChart(d);
 }
@@ -997,7 +999,7 @@ function fcChart(d){
   const svg_=d3.select('#fcchart'), W_=$('fcchart').clientWidth||400, H_=240, M={l:40,r:10,t:8,b:20};
   svg_.attr('viewBox',`0 0 ${W_} ${H_}`).attr('height',H_);
   const q=FC.quarters.length, pts=d.index.map((v,i)=>[i,v]).filter(p=>p[1]!=null), last=pts[pts.length-1][1];
-  const end=last*(1+d.g), lo=last*(1+d.g+FC.low), hi=last*(1+d.g+FC.high);
+  const end=last*(1+d.indexG), lo=last*(1+d.indexG+FC.ranges.index[0]), hi=last*(1+d.indexG+FC.ranges.index[1]);
   const x=d3.scaleLinear().domain([0,q+3]).range([M.l,W_-M.r]);
   const y=d3.scaleLinear().domain([Math.min(lo,d3.min(pts,p=>p[1]))*.95,Math.max(hi,d3.max(pts,p=>p[1]))*1.03]).range([H_-M.b,M.t]);
   y.ticks(5).forEach(v=>{svg_.append('line').attr('x1',M.l).attr('x2',W_-M.r).attr('y1',y(v)).attr('y2',y(v)).attr('stroke','#e8ebf0');
