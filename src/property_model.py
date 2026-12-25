@@ -96,24 +96,8 @@ class Homes:
 
 
 def market_adjustment(homes, t):
-    """Ridge of what city momentum missed on the economy-wide series, over all past origins."""
-    panel = homes.panel
-    X, y = [], []
-    for s in range(7, t - H + 1):
-        miss = panel.by_city(panel.outcome(s, H)) - panel.city_momentum(s)
-        for c in np.unique(panel.city):
-            value = miss[panel.city == c][0]
-            if np.isfinite(value):
-                X.append(homes.at(s)[3])
-                y.append(value)
-    X, y = np.array(X, float), np.array(y)
-    mean, sd = X.mean(0), X.std(0)
-    sd[~(sd > 0)] = 1
-    z = lambda a: np.clip((a - mean) / sd, -3, 3)
-    A = np.c_[np.ones(len(y)), z(X)]
-    penalty = np.diag([0] + [len(y) / 4] * X.shape[1])
-    coef = np.linalg.solve(A.T @ A + penalty, A.T @ y)
-    return float(coef[0] + z(homes.at(t)[3].astype(float)) @ coef[1:])
+    base, effects, _ = M.market(homes.panel, homes.table, t)
+    return base + effects.sum()
 
 
 def main():

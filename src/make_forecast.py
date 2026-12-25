@@ -1,8 +1,10 @@
 """Write data/lvr_stats/forecast.json: one-year-ahead resale forecast per district.
 
-Forecast = the city's last year of growth + a ridge adjustment from district price history and
-population (the set chosen on validation; on the test period it was no more accurate than the
-city figure alone, and ranks districts within a city slightly better than chance).
+Forecast = the city's last year of growth
+  + a market-wide adjustment from seven economic series (macro.py), the same for every district
+  + a ridge adjustment from district price history and population.
+On validation (2017-2023) the economic series cut the error from 4.56 to 4.17 points; on the
+2024-2025 test period, which had already been looked at, they made no difference (9.38).
 The 10-90 range comes from the errors of the same method on every past origin.
 
 Usage: python src/make_forecast.py [prepared.pkl]
@@ -16,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 import forecast as F
+import macro
 import price_index as P
 
 OUT = P.ROOT / "data" / "lvr_stats" / "forecast.json"
@@ -47,20 +50,46 @@ def design(panel, t, cache={}):
     return cache[t]
 
 
+def market(panel, table, t, cache={}):
+    """Ridge of what city momentum missed on the economic series, over all past origins.
+    Returns the intercept, the contribution of each series and their current values (log growth)."""
+    def series(s):
+        return macro.at_quarter(table, P.FIRST_YEAR + s // 4, s % 4)
+
+    X, y = [], []
+    for s in range(7, t - H + 1):
+        if s not in cache:
+            miss = panel.by_city(panel.outcome(s, H)) - panel.city_momentum(s)
+            cache[s] = [v for v in (miss[panel.city == c][0] for c in np.unique(panel.city)) if np.isfinite(v)]
+        X.extend([series(s)] * len(cache[s]))
+        y.extend(cache[s])
+    X, y = np.array(X), np.array(y)
+    mean, sd = X.mean(0), X.std(0)
+    sd[~(sd > 0)] = 1
+    z = lambda a: np.clip((a - mean) / sd, -3, 3)
+    A = np.c_[np.ones(len(y)), z(X)]
+    penalty = np.diag([0] + [len(y) / 4] * X.shape[1])
+    coef = np.linalg.solve(A.T @ A + penalty, A.T @ y)
+    return float(coef[0]), coef[1:] * z(series(t)), series(t)
+
+
 def main():
     warnings.simplefilter("ignore")
     panel = F.Panel(pd.read_pickle(sys.argv[1]) if len(sys.argv) > 1 else P.prepare())
     T = panel.full["upto"]
+    table = macro.load()
 
     errors = []
-    for t in range(11, T - H + 1):
+    for t in range(F.VALIDATION.start, T - H + 1):
         x, momentum = design(panel, t)
-        miss = np.expm1(panel.outcome(t, H)) - np.expm1(momentum + fit(panel, t)(x).sum(1))
+        base, effects, _ = market(panel, table, t)
+        miss = np.expm1(panel.outcome(t, H)) - np.expm1(momentum + base + effects.sum() + fit(panel, t)(x).sum(1))
         errors.extend(miss[np.isfinite(miss)])
     low, high = np.percentile(errors, [10, 90])
 
     x, momentum = design(panel, T)
     parts = fit(panel, T)(x)
+    base, effects, economy = market(panel, table, T)
 
     # levels shown on the map: the latest four quarters of raw medians, as for actual months
     lvr = json.loads((P.ROOT / "data" / "lvr_stats" / "lvr.json").read_text(encoding="utf-8"))
@@ -86,7 +115,7 @@ def main():
     for i, (city, district) in enumerate(panel.keys):
         key = f"{city}|{district}"
         n, unit, total, area = year_of(lvr["monthly"]["resale"]["全部"].get(key, []), end)
-        g = momentum[i] + parts[i].sum()
+        g = momentum[i] + base + effects.sum() + parts[i].sum()
         if n < 60 or not np.isfinite(g) or index["district"][key]["index"][-1] is None:
             continue
         growth = float(np.expm1(g))
@@ -100,7 +129,12 @@ def main():
         }
     OUT.write_text(json.dumps({
         "updated": datetime.date.today().isoformat(), "base": last, "low": round(float(low), 4),
-        "high": round(float(high), 4), "names": names, "quarters": index["quarters"], "district": out,
+        "high": round(float(high), 4), "names": names,
+        "market": {"names": macro.NAMES, "base": round(base * 100, 2),
+                   "parts": [round(float(v) * 100, 2) for v in effects],
+                   # fractions become percentages; the signal score and policy rate are shown as they are
+                   "values": [f"{economy[0]:+.0%}", f"{economy[1]:+.0%}", f"{economy[2]:+.1%}", f"{economy[3]:+.1%}",
+                              f"{economy[4]:.0f} 分", f"{economy[5]:.2f}%", f"{economy[6]:+.2f}"]}, "quarters": index["quarters"], "district": out,
     }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     g = np.array([v["g"] for v in out.values()]) * 100
     print(f"Wrote {OUT} ({OUT.stat().st_size / 1e3:.0f} KB): {len(out)} districts, base {last}, "

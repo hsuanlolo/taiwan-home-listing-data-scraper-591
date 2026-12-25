@@ -41,6 +41,7 @@ jobs:
         timeout-minutes: 45
         run: |
           python src/population.py
+          python src/macro.py
           python src/price_index.py
           python src/make_forecast.py
 

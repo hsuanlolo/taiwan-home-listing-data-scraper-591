@@ -229,7 +229,7 @@ td.key{font-weight:600}
       <li>地圖可拖曳平移，按住 Ctrl（Mac 為 ⌘）加滾輪可縮放；上方縣市按鈕會自動放大到該縣市。</li>
       <li>時間條上深藍是 591 完整資料週（每縣市全部刊登），淺藍是早期樣本週，灰色沒有資料；兩種週不能混算，多選時只採計週數較多的那一種。實價登錄以月為單位，多選時筆數是合計，中位數是各月依筆數加權的近似值。</li>
       <li>實價登錄另有土地（依使用分區，排除公共設施保留地與道路用地）和商辦工業（依登記主要用途，2014 年起口徑一致；其中掛住宅大樓型態的也會同時算在中古屋）。法院拍賣不在實價登錄裡，目前沒有法拍資料。最新資料月份之後的成交還沒登錄齊全，不顯示。</li>
-      <li>年份選單的「（預測）」只有中古屋，每月更新資料時重算，有新的完整季度時預測才會改變。一年後單價漲幅＝所在縣市過去一年的漲幅，再加上依各區價格歷史和人口變化做的小幅調整；總價再乘上近五年的坪數年均變化。八成區間來自同一方法在過去各時間點的誤差。2024/09 之後的測試期平均誤差約 9 個百分點，市場轉折時這類方法會明顯失準。僅供參考，不是投資建議。</li>
+      <li>年份選單的「（預測）」只有中古屋，每月更新資料時重算，有新的完整季度時預測才會改變。一年後單價漲幅＝所在縣市過去一年的漲幅，再加上全台經濟指標（股價指數、M1B、景氣指標、重貼現率）的整體調整，以及依各區價格歷史和人口變化做的小幅調整；總價再乘上近五年的坪數年均變化。八成區間來自同一方法在過去各時間點的誤差。2024/09 之後的測試期平均誤差約 9 個百分點，市場轉折時這類方法會明顯失準。僅供參考，不是投資建議。</li>
     </ul></details>
   </div>
 </div>
@@ -978,12 +978,16 @@ function fcDrill(){
   const d=FC.district[state.sel], [city,dist]=state.sel.split('|');
   $('dtitle').textContent=`${city} ${dist} · 一年後預測依據`;
   const rows=[['全市過去一年漲幅（起點）',null,d.city*100],...FC.names.map((n,i)=>[n,d.values[i],d.parts[i]])];
-  const max=Math.max(...rows.map(r=>Math.abs(r[2])),.5);
+  const mk=FC.market;
+  const max=Math.max(...rows.map(r=>Math.abs(r[2])),...mk.parts.map(Math.abs),.5);
   const sign=(x,n=1)=>x==null?'–':(x>0?'+':'')+x.toFixed(n);
+  const line=(n,v,p)=>`<tr><td class="l">${n}</td><td>${v}</td><td class="${p>0.05?'up':p<-0.05?'down':''}">${sign(p,2)}</td><td class="l"><span class="fcbar" style="width:${Math.abs(p)/max*90}px;background:${p>0?'#c0392b':'#1e8449'}"></span></td></tr>`;
   const table=`<table><thead><tr class="h"><th class="l">因素</th><th>這區比全市</th><th>影響（百分點）</th><th class="l"></th></tr></thead><tbody>`+
-    rows.map(([n,v,p])=>`<tr><td class="l">${n}</td><td>${v==null?'–':sign(v)+'%'}</td><td class="${p>0.05?'up':p<-0.05?'down':''}">${sign(p,2)}</td><td class="l"><span class="fcbar" style="width:${Math.abs(p)/max*90}px;background:${p>0?'#c0392b':'#1e8449'}"></span></td></tr>`).join('')+
+    rows.map(([n,v,p])=>line(n,v==null?'–':sign(v)+'%',p)).join('')+
+    `<tr><td class="l"><b>全台經濟（每一區相同）</b></td><td><b>目前數值</b></td><td></td><td></td></tr>`+
+    mk.names.map((n,i)=>line(n,mk.values[i],mk.parts[i])).join('')+line('經濟模型的固定修正','–',mk.base)+
     `<tr><td class="l"><b>預測一年漲幅</b></td><td></td><td><b>${sign(d.g*100)}%</b></td><td></td></tr></tbody></table>`;
-  el.innerHTML=`<div class="sub" style="margin-top:6px">紅色把預測往上推，綠色往下拉。這是模型的算法拆解，不代表因果。總誤差和只看全市漲幅差不多，區與區的差別只能當參考。</div>
+  el.innerHTML=`<div class="sub" style="margin-top:6px">紅色把預測往上推，綠色往下拉。這是模型的算法拆解，不代表因果。2017–2023 回測誤差比只看全市漲幅小一些，2024–2025 轉折期沒有比較準。區與區的差別只能當參考。</div>
   <div class="fcgrid"><div><h5>價格指數和一年後預測（萬元/坪）</h5><svg id="fcchart" style="width:100%"></svg>
   <div class="sub">指數是「目前的典型房子在當時值多少」，和實際成交中位數不同。斜線區是八成區間。</div></div>
   <div class="tablewrap">${table}</div></div>`;

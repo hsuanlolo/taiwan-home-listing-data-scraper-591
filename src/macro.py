@@ -54,3 +54,13 @@ def load():
     out[NAMES[5]] = rate
     out[NAMES[6]] = rate - rate.shift(12)
     return out
+
+
+def at_quarter(table, year, quarter):
+    """The values at the end of a quarter (quarter 0-3), or the latest ones published before it."""
+    return table.ffill().loc[:f"{year}{quarter * 3 + 3:02d}"].iloc[-1].to_numpy(float)
+
+
+if __name__ == "__main__":
+    download()
+    print(f"macro series to {load().index[-1]}")
